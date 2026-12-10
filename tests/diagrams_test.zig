@@ -120,7 +120,7 @@ test "diagram public build registration works in an independent consumer package
     const gui_path = try std.Io.Dir.path.relative(a, options.gui_root, null, consumer_root, options.gui_root);
     defer a.free(gui_path);
     const zon = try std.fmt.allocPrint(a,
-        \\.{{ .name = .diagram_consumer, .version = "0.0.0", .fingerprint = 0x9275d53a27c8fd66, .minimum_zig_version = "0.17.0",
+        \\.{{ .name = .diagram_consumer, .version = "0.0.0", .fingerprint = 0x9275d53a27c8fd66, .minimum_zig_version = "0.17.1",
         \\ .dependencies = .{{ .zg_gui = .{{ .path = "{s}" }}, .engine = .{{ .url = "{s}", .hash = "{s}" }} }},
         \\ .paths = .{{ "build.zig", "build.zig.zon", "main.zig" }} }}
     , .{ gui_path, options.engine_url, options.engine_hash });

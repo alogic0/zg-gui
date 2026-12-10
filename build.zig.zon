@@ -2,19 +2,19 @@
     .name = .zg_gui,
     .fingerprint = 0x88b9b24742088d28,
     .version = "0.1.0",
-    .minimum_zig_version = "0.17.0",
+    .minimum_zig_version = "0.17.1",
     .dependencies = .{
         .zig_html_tokenizer = .{
             .url = "git+https://github.com/alogic0/zig-html-tokenizer.git#a5cfa335a3066bdfa2224618c7b3c539584cf5af",
             .hash = "zig_html_tokenizer-0.1.0-e-neHvEmCQCvfIl0dQ8tee99oL1LvdDnq3LEQU5a5mSG",
         },
         .zig_cdp = .{
-            .url = "git+https://github.com/alogic0/zig-cdp.git#439af5346fab09a58d5d440927033448007f4006",
-            .hash = "zig_cdp-0.5.3-_HsZ7B07CgCUyWF4d9Za_avVyLjmI8zuNwE5yCtEIwJ8",
+            .url = "git+https://github.com/alogic0/zig-cdp.git#ea08ed9278a034079f02f9cd503015cec598a2b7",
+            .hash = "zig_cdp-0.5.3-_HsZ7B07CgA6V6gOp7ekwrMoUpch4mHfLbE9LK0SqqQC",
         },
         .diagram_engine = .{
-            .url = "git+https://github.com/alogic0/zig-mermaid-viewer.git#a5dff09db938f8e3d8a85ed641420ec1a459e5d6",
-            .hash = "zig_mermaid-0.9.4-sAKmovsqAwB-CeKoW1VjM8egWUb8w6SZBr8BLpKryZg-",
+            .url = "git+https://github.com/alogic0/zig-mermaid-viewer.git#e0fd059787e40ba03e262e92332d2e1a5bd6e634",
+            .hash = "zig_mermaid-0.9.5-sAKmolcrAwDKTwFlpHyUb__n7Fga225tqMvv82EpiKbu",
             .lazy = true,
         },
     },

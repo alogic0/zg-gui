@@ -14,7 +14,7 @@ failure behavior in more detail.
 ## Requirements
 
 - Use the exact compiler in [`.zigversion`](../../.zigversion), currently
-  **Zig 0.17.0**. This compiler spells its optimization modes `debug` and `safe`.
+  **Zig 0.17.1**. This compiler spells its optimization modes `debug` and `safe`.
 - The launcher currently looks for Chrome or Chromium at these Linux paths, in
   order: `/usr/bin/google-chrome`, `/usr/bin/google-chrome-stable`,
   `/usr/bin/chromium`, `/usr/bin/chromium-browser`.
