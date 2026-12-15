@@ -452,6 +452,30 @@ test "template compiler: independent Zig package compiles and imports its own HT
             \\    @import("zg_gui").addTemplate(b, .{ .dependency = dep, .owner = tests.root_module, .name = "row", .source = b.path("row.gui.html"), .fragment_context = .tbody });
             \\    @import("zg_gui").addTemplate(b, .{ .dependency = dep, .owner = tests.root_module, .name = "effect", .source = b.path("effect.gui.html") });
             \\    b.getInstallStep().dependOn(&b.addRunArtifact(tests).step);
+            \\    const api = @import("zg_gui");
+            \\    const host = b.dependency("zg_gui", .{ .@"static-only" = true });
+            \\    const generated = b.addWriteFiles();
+            \\    const css = generated.add("style.css", "body{}");
+            \\    const pages = &[_]api.SiteFile{.{ .path = "guide/index.html", .source = generated.add("page", "@assets@/style.css") }};
+            \\    const assets = &[_]api.SiteFile{.{ .path = "style.css", .source = css }};
+            \\    const plain = api.addStaticSite(b, .{
+            \\        .dependency = host, .pages = pages, .assets = assets,
+            \\        .files = &.{.{ .path = ".nojekyll", .source = generated.add("empty", "") }},
+            \\    });
+            \\    b.installDirectory(.{ .source_dir = plain, .install_dir = .prefix, .install_subdir = "plain" });
+            \\    const app = b.addExecutable(.{ .name = "counter", .root_module = b.createModule(.{
+            \\        .root_source_file = generated.add("counter.zig", "export fn count() u32 { return 7; }"),
+            \\        .target = b.resolveTargetQuery(.{ .cpu_arch = .wasm32, .os_tag = .freestanding }),
+            \\        .optimize = .small,
+            \\    }) });
+            \\    app.entry = .disabled;
+            \\    app.rdynamic = true;
+            \\    const interactive = api.addStaticSite(b, .{
+            \\        .dependency = host, .pages = pages, .assets = assets,
+            \\        .app = .{ .artifact = app, .features = .{ .files = true } },
+            \\    });
+            \\    b.installDirectory(.{ .source_dir = interactive, .install_dir = .prefix, .install_subdir = "interactive" });
+            \\    api.addWebApp(b, .{ .dependency = host, .artifact = app });
             \\}
         ;
         var f = try std.Io.Dir.cwd().createFile(io, tmp_dir ++ "/build.zig", .{});
@@ -515,6 +539,37 @@ test "template compiler: independent Zig package compiles and imports its own HT
         .stderr = .inherit,
     });
     try std.testing.expectEqual(std.process.Child.Term{ .exited = 0 }, try child.wait(io));
+
+    const out = try std.Io.Dir.cwd().openDir(io, tmp_dir ++ "/zig-out", .{});
+    defer out.close(io);
+    try out.access(io, "plain/.nojekyll", .{});
+    try out.access(io, "web/gui/startup.js", .{});
+    try out.access(io, "web/counter.wasm", .{});
+    try std.testing.expectError(error.FileNotFound, out.access(io, "web/gui/file-host.js", .{}));
+    inline for (.{ "plain", "interactive" }, 0..) |name, i| {
+        const page = try out.readFileAlloc(io, name ++ "/guide/index.html", alloc, .limited(256));
+        defer alloc.free(page);
+        const path = std.mem.cutPrefix(u8, page, "../assets/") orelse return error.MissingRevision;
+        const revision = std.mem.cutSuffix(u8, path, "/style.css") orelse return error.MissingStylesheet;
+        try std.testing.expectEqual(64, revision.len);
+        const assets = try out.openDir(io, name ++ "/assets", .{});
+        defer assets.close(io);
+        const folder = try assets.openDir(io, revision, .{});
+        defer folder.close(io);
+        try folder.access(io, "style.css", .{});
+        if (i == 0) {
+            try std.testing.expectError(error.FileNotFound, folder.access(io, "gui", .{}));
+            try std.testing.expectError(error.FileNotFound, folder.access(io, "app.json", .{}));
+        } else {
+            const manifest = try folder.readFileAlloc(io, "app.json", alloc, .limited(4096));
+            defer alloc.free(manifest);
+            try std.testing.expectEqualStrings("{\"version\":2,\"wasm\":\"./counter.wasm\",\"browser\":false,\"math\":false,\"files\":true}", manifest);
+            try folder.access(io, "counter.wasm", .{});
+            try folder.access(io, "gui/auto-start.js", .{});
+            try folder.access(io, "gui/file-host.js", .{});
+            try std.testing.expectError(error.FileNotFound, folder.access(io, "gui/math-host.js", .{}));
+        }
+    }
 }
 
 test "template formatter: CLI in-place write (-w) and check mode (-c)" {

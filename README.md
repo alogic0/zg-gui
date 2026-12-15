@@ -61,6 +61,9 @@ template parser or virtual DOM.
 - Controlled inputs/selects, SVG, table fragments, and numeric CSS variables.
 - UTF-8 exchange, mount/dispose lifecycle, and explicit recovery after bad patches.
 
+For native page generation, see [static sites](docs/static-sites.md) and the
+[streaming HTML API](docs/templates.md#rendering-static-html-to-a-stream).
+
 Start with the [template guide](docs/templates.md),
 [integration and ownership](docs/integration.md), and
 [command protocol](docs/protocol.md). The [roadmap](docs/roadmap.md) documents

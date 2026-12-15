@@ -15,6 +15,10 @@ Observed breakpoint updates outside observer delivery are verified under
 
 ## Available capabilities
 
+- [x] [Streaming static templates](requests/090-streaming-static-html.md),
+  [versioned assets](requests/091-versioned-static-assets.md) and the
+  [static site build API](static-sites.md).
+
 - [x] Scoped projections, disjoint node ranges and generated semantic references.
 - [x] SVG namespaces and dynamic local sprite references.
 - [x] Explicit table structure with retained keyed rows.

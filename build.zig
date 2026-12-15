@@ -3,6 +3,8 @@ const builtin = @import("builtin");
 
 pub const WebAppFeatures = @import("build_web.zig").Features;
 pub const addWebApp = @import("build_web.zig").addWebApp;
+pub const SiteFile = @import("build_web.zig").SiteFile;
+pub const addStaticSite = @import("build_web.zig").addStaticSite;
 
 fn templateImports(tokenizer: *std.Build.Dependency) [2]std.Build.Module.Import {
     return .{
@@ -22,14 +24,7 @@ pub fn build(b: *std.Build) void {
     const diagrams_enabled = b.option(bool, "diagrams", "Build the optional diagram example and checks") orelse false;
     const browser_filter = b.option([]const u8, "browser-filter", "Run browser tests whose names contain this text");
     const tokenizer = b.dependency("zig_html_tokenizer", .{ .target = b.graph.host, .optimize = .safe });
-    const test_tokenizer = b.dependency("zig_html_tokenizer", .{ .target = b.graph.host, .optimize = .debug });
     const compiler_imports = templateImports(tokenizer);
-    const test_compiler_imports = templateImports(test_tokenizer);
-    const tokenizer_tests = b.step("test-tokenizers", "Test the HTML tokenizer and template syntax utilities");
-    for ([_][]const u8{ "syntax-types", "html-tokenizer", "template-syntax" }) |name| {
-        const tests = b.addTest(.{ .root_module = test_tokenizer.module(name) });
-        tokenizer_tests.dependOn(&b.addRunArtifact(tests).step);
-    }
     inline for (.{ "LICENSE", "NOTICE" }) |file| {
         b.getInstallStep().dependOn(&b.addInstallFile(tokenizer.path(file), "share/licenses/zig-html-tokenizer/" ++ file).step);
     }
@@ -43,6 +38,29 @@ pub fn build(b: *std.Build) void {
         }),
     });
     b.installArtifact(template_compiler);
+
+    _ = b.addModule("zg_gui", .{
+        .root_source_file = b.path("src/root.zig"),
+        .target = target,
+        .optimize = optimize,
+    });
+    const site_module = b.createModule(.{
+        .root_source_file = b.path("tools/static_site.zig"),
+        .target = b.graph.host,
+        .optimize = .safe,
+    });
+    b.installArtifact(b.addExecutable(.{ .name = "zg-site", .root_module = site_module }));
+    if (b.option(bool, "static-only", "Expose just the GUI module, template compiler and site assembler") orelse false) return;
+
+    const site_tests = b.step("test-site", "Test static site assembly");
+    site_tests.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = site_module })).step);
+    const test_tokenizer = b.dependency("zig_html_tokenizer", .{ .target = b.graph.host, .optimize = .debug });
+    const test_compiler_imports = templateImports(test_tokenizer);
+    const tokenizer_tests = b.step("test-tokenizers", "Test the HTML tokenizer and template syntax utilities");
+    for ([_][]const u8{ "syntax-types", "html-tokenizer", "template-syntax" }) |name| {
+        const tests = b.addTest(.{ .root_module = test_tokenizer.module(name) });
+        tokenizer_tests.dependOn(&b.addRunArtifact(tests).step);
+    }
 
     const template_formatter = b.addExecutable(.{
         .name = "zg-fmt",
@@ -201,11 +219,6 @@ pub fn build(b: *std.Build) void {
         }),
     });
     template_tests.dependOn(&b.addRunArtifact(generated_tests).step);
-    _ = b.addModule("zg_gui", .{
-        .root_source_file = b.path("src/root.zig"),
-        .target = target,
-        .optimize = optimize,
-    });
     _ = b.addModule("zg_charts", .{ .root_source_file = b.path("src/charts.zig"), .target = target, .optimize = optimize });
     const unit_tests = b.addTest(.{
         .root_module = b.createModule(.{
@@ -215,6 +228,7 @@ pub fn build(b: *std.Build) void {
         }),
     });
     b.step("test", "Test the GUI core").dependOn(&b.addRunArtifact(unit_tests).step);
+    b.top_level_steps.get("test").?.step.dependOn(site_tests);
     b.top_level_steps.get("test").?.step.dependOn(tokenizer_tests);
     b.top_level_steps.get("test").?.step.dependOn(template_tests);
 
@@ -383,10 +397,11 @@ pub fn build(b: *std.Build) void {
     b.top_level_steps.get("test").?.step.dependOn(chart_check);
     inline for (.{ "charts.zig", "charts.gui.html", "charts-plot.gui.html" }) |file| b.installFile("examples/" ++ file, "web/source/" ++ file);
 
-    const cdp = b.dependency("zig_cdp", .{
+    const browser_dependency = b.lazyDependency("zig_cdp", .{
         .target = b.graph.host,
         .optimize = .debug,
-    }).module("cdp");
+    }) orelse return;
+    const cdp = browser_dependency.module("cdp");
     b.modules.put(b.allocator, "cdp", cdp) catch @panic("OOM");
 
     const serve_exe = b.addExecutable(.{

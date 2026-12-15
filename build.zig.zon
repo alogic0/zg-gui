@@ -9,6 +9,7 @@
             .hash = "zig_html_tokenizer-0.1.0-e-neHvEmCQCvfIl0dQ8tee99oL1LvdDnq3LEQU5a5mSG",
         },
         .zig_cdp = .{
+            .lazy = true,
             .url = "git+https://github.com/alogic0/zig-cdp.git#ea08ed9278a034079f02f9cd503015cec598a2b7",
             .hash = "zig_cdp-0.5.3-_HsZ7B07CgA6V6gOp7ekwrMoUpch4mHfLbE9LK0SqqQC",
         },
