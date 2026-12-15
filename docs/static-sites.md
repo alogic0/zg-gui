@@ -83,3 +83,14 @@ errors fail the build before installation. See the
 The install step can leave previously installed files in place. Use a fresh
 staging directory for an exact copy. Publish the assets before updating pages
 and keep prior revisions reachable while older pages may still refer to them.
+
+## Checking other build hosts
+
+The template compiler and assembler always run on the build host. To check
+their source for a different host without executing a foreign binary, run
+these commands from the framework checkout.
+
+```sh
+zig build check-site-tools -Dstatic-only=true -Dtarget=x86_64-windows
+zig build check-site-tools -Dstatic-only=true -Dtarget=aarch64-macos
+```

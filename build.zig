@@ -50,6 +50,23 @@ pub fn build(b: *std.Build) void {
         .optimize = .safe,
     });
     b.installArtifact(b.addExecutable(.{ .name = "zg-site", .root_module = site_module }));
+    // Generators always run on the build host. Type-check foreign hosts
+    // independently so cross-compilation never runs their executables.
+    const check_tools = b.step("check-site-tools", "Check the static site tools for the selected target");
+    const check_tokenizer = b.dependency("zig_html_tokenizer", .{ .target = target, .optimize = .safe });
+    const check_imports = templateImports(check_tokenizer);
+    inline for (.{ "tools/template/main.zig", "tools/static_site.zig" }, .{ "zg-template", "zg-site" }) |path, name| {
+        const check = b.addExecutable(.{
+            .name = name,
+            .root_module = b.createModule(.{
+                .root_source_file = b.path(path),
+                .target = target,
+                .optimize = .safe,
+                .imports = if (comptime std.mem.eql(u8, name, "zg-template")) &check_imports else &.{},
+            }),
+        });
+        check_tools.dependOn(&check.step);
+    }
     if (b.option(bool, "static-only", "Expose just the GUI module, template compiler and site assembler") orelse false) return;
 
     const site_tests = b.step("test-site", "Test static site assembly");

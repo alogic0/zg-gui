@@ -147,10 +147,11 @@ fn runFormatter(init: std.process.Init, first_arg: ?[:0]const u8, args: *std.pro
 }
 
 pub fn main(init: std.process.Init) !void {
-    var args = std.process.Args.Iterator.init(init.minimal.args);
+    var args = try std.process.Args.Iterator.initAllocator(init.minimal.args, init.arena.allocator());
+    defer args.deinit();
     const exe_name = args.next() orelse return error.MissingExecutableName;
 
-    const is_zg_fmt = std.mem.endsWith(u8, exe_name, "zg-fmt") or std.mem.eql(u8, exe_name, "zg-fmt");
+    const is_zg_fmt = std.mem.endsWith(u8, exe_name, "zg-fmt") or std.ascii.endsWithIgnoreCase(exe_name, "zg-fmt.exe");
     if (is_zg_fmt) {
         try runFormatter(init, args.next(), &args);
         return;

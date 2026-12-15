@@ -49,3 +49,18 @@ With a fresh global cache and only the pinned tokenizer in the local package
 directory, `zig build -Dstatic-only=true` built the two native tools and
 installed the tokenizer notices. No other packages were fetched. See the
 [public build guide](../static-sites.md) for usage and lifetime rules.
+
+## Portable native tools
+
+A static package must support the template compiler and site assembler on
+Linux, Windows and macOS hosts. Use the platform's argument decoding with
+storage owned for the full command. Propagate initialization failures and
+recognize the standalone formatter with a Windows executable suffix. Keep
+generated files and the native build host independent of the application
+target. Provide an explicit compile check for a chosen target without running
+foreign binaries. Verify the Linux CLI tests and cross-check Windows x86_64
+and macOS arm64 with the pinned compiler.
+
+`zig build test-templates` passed on Linux x86_64 with Zig 0.17.1. The
+[host checks](../static-sites.md#checking-other-build-hosts) passed for both
+targets. These checks verify compilation without executing a foreign binary.
