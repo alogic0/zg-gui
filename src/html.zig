@@ -15,23 +15,9 @@ pub const Writer = struct {
         self.len += value.len;
     }
 
-    pub noinline fn escaped(self: *Writer, value: []const u8) void {
-        var start: usize = 0;
-        for (value, 0..) |byte, i| {
-            const escaped_value: []const u8 = switch (byte) {
-                '&' => "&amp;",
-                '<' => "&lt;",
-                '>' => "&gt;",
-                '"' => "&quot;",
-                '\'' => "&#39;",
-                else => continue,
-            };
-            self.add(value[start..i]);
-            self.add(escaped_value);
-            start = i + 1;
-        }
-        self.add(value[start..]);
-    }
+    pub const escaped = Markup(Writer).escaped;
+    pub const attribute = Markup(Writer).attribute;
+    pub const booleanAttribute = Markup(Writer).booleanAttribute;
 
     pub fn print(self: *Writer, comptime format: []const u8, args: anytype) void {
         if (self.failed) return;
@@ -104,21 +90,6 @@ pub const Writer = struct {
 
     pub inline fn intCommas(self: *Writer, value: anytype) void {
         self.intDelimited(value, ',');
-    }
-
-    pub noinline fn attribute(self: *Writer, name: []const u8, value: []const u8) void {
-        self.add(" ");
-        self.add(name);
-        self.add("=\"");
-        self.escaped(value);
-        self.add("\"");
-    }
-
-    pub noinline fn booleanAttribute(self: *Writer, name: []const u8, present: bool) void {
-        if (present) {
-            self.add(" ");
-            self.add(name);
-        }
     }
 
     pub const Stream = struct {
@@ -249,6 +220,75 @@ pub const Writer = struct {
 
     pub fn slice(self: *const Writer) []const u8 {
         return self.buffer[0..self.len];
+    }
+};
+
+// Both output paths share escaping and attribute serialization. Only the
+// bounded writer needs cursor arithmetic and access to its backing slice.
+fn Markup(comptime Output: type) type {
+    return struct {
+        pub noinline fn escaped(self: *Output, value: []const u8) void {
+            if (self.failed) return;
+            var start: usize = 0;
+            for (value, 0..) |byte, i| {
+                const escaped_value: []const u8 = switch (byte) {
+                    '&' => "&amp;",
+                    '<' => "&lt;",
+                    '>' => "&gt;",
+                    '"' => "&quot;",
+                    '\'' => "&#39;",
+                    else => continue,
+                };
+                self.add(value[start..i]);
+                self.add(escaped_value);
+                if (self.failed) return;
+                start = i + 1;
+            }
+            self.add(value[start..]);
+        }
+
+        pub noinline fn attribute(self: *Output, name: []const u8, value: []const u8) void {
+            self.add(" ");
+            self.add(name);
+            self.add("=\"");
+            self.escaped(value);
+            self.add("\"");
+        }
+
+        pub noinline fn booleanAttribute(self: *Output, name: []const u8, present: bool) void {
+            if (present) {
+                self.add(" ");
+                self.add(name);
+            }
+        }
+    };
+}
+
+/// Adapts a borrowed output stream to the generated projection protocol.
+/// Template validation sets failed directly. Preserve the first write error
+/// separately so a later invalid binding cannot hide an output failure.
+pub const StreamingWriter = struct {
+    out: *std.Io.Writer,
+    failed: bool = false,
+    write_failed: bool = false,
+
+    pub const escaped = Markup(StreamingWriter).escaped;
+    pub const attribute = Markup(StreamingWriter).attribute;
+    pub const booleanAttribute = Markup(StreamingWriter).booleanAttribute;
+
+    fn fail(self: *StreamingWriter) void {
+        self.failed = true;
+        self.write_failed = true;
+    }
+
+    pub fn add(self: *StreamingWriter, value: []const u8) void {
+        if (self.failed) return;
+        self.out.writeAll(value) catch self.fail();
+    }
+
+    pub fn print(self: *StreamingWriter, comptime format: []const u8, args: anytype) void {
+        if (self.failed) return;
+        self.out.print(format, args) catch self.fail();
     }
 };
 
@@ -430,4 +470,3 @@ test "writer formats durations without allocation" {
 
     try std.testing.expectEqualStrings("0ms 45ms 999ms 1.0s 1.5s 59.9s 2m 2m 15s 1h 1h 30m", writer.slice());
 }
-

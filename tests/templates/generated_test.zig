@@ -67,6 +67,58 @@ test "static HTML rendering produces clean markup without snapshot or patch over
     try std.testing.expect(std.mem.indexOf(u8, html_hydrated, "disabled=\"\"") == null);
 }
 
+test "streaming static HTML preserves the writer prefix and bounded output" {
+    const model = View{
+        .name = "\r\n<&>\"' 🧭",
+        .checked = true,
+        .disabled = true,
+        .title = "An \"escaped\" title",
+        .show = true,
+        .rows = &.{.{ .id = 7, .label = "One & two" }},
+    };
+    var bytes: [2048]u8 = undefined;
+    var bounded = gui.html.Writer{ .buffer = &bytes };
+    gui.renderHtml(&bounded, view, model);
+    try std.testing.expect(!bounded.failed);
+
+    var output = std.Io.Writer.Allocating.init(std.testing.allocator);
+    defer output.deinit();
+    try output.writer.writeAll("prefix");
+    try gui.renderHtmlTo(&output.writer, view, model);
+    try std.testing.expectEqualStrings("prefix", output.written()[0..6]);
+    const html = output.written()[6..];
+    try std.testing.expectEqualStrings(bounded.slice(), html);
+    try std.testing.expect(std.mem.indexOf(u8, html, "<textarea>\n\r\n&lt;&amp;&gt;&quot;&#39; 🧭</textarea>") != null);
+    try std.testing.expect(std.mem.indexOf(u8, html, "data-node-id=") == null);
+}
+
+test "large escaped bindings stream through a small drain buffer" {
+    var bytes: [7]u8 = undefined;
+    var sink = std.Io.Writer.Discarding.init(&bytes);
+    try gui.renderHtmlTo(&sink.writer, view, View{ .name = "" });
+    const markup = sink.fullCount();
+    const name: [128 * 1024]u8 = @splat('&');
+    sink = .init(&bytes);
+    try gui.renderHtmlTo(&sink.writer, view, View{ .name = &name });
+    // The name appears in a span, an input value and a textarea.
+    try std.testing.expectEqual(markup + 3 * name.len * "&amp;".len, sink.fullCount());
+}
+
+test "streaming static HTML reports write failures and rejected bindings separately" {
+    var tiny: [8]u8 = undefined;
+    var out = std.Io.Writer.fixed(&tiny);
+    const invalid = View{ .actions = .{ .increment = .invalid } };
+    try std.testing.expectError(error.WriteFailed, gui.renderHtmlTo(&out, view, invalid));
+
+    var bytes: [2048]u8 = undefined;
+    out = .fixed(&bytes);
+    try std.testing.expectError(error.InvalidProjection, gui.renderHtmlTo(&out, view, invalid));
+    try std.testing.expect(std.mem.indexOf(u8, out.buffered(), "</main>") == null);
+    out = .fixed(&bytes);
+    try gui.renderHtmlTo(&out, view, View{});
+    try std.testing.expect(std.mem.indexOf(u8, out.buffered(), "</main>") != null);
+}
+
 test "generated leaf bindings escape HTML and never replace a containing region" {
     var h = Harness{};
     var model = View{};

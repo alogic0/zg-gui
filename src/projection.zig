@@ -187,107 +187,123 @@ pub fn isBooleanAttribute(name: []const u8) bool {
         std.mem.eql(u8, name, "checked");
 }
 
-pub const StaticRenderer = struct {
-    html: *Html,
-    emit_node_ids: bool = false,
+pub const StaticRenderer = StaticProjection(Html);
 
-    pub const List = struct {};
-    pub const Child = struct {};
+fn StaticProjection(comptime Output: type) type {
+    return struct {
+        const Self = @This();
+        html: *Output,
+        emit_node_ids: bool = false,
 
-    pub fn add(self: *StaticRenderer, value: []const u8) void {
-        self.html.add(value);
-    }
-    pub fn print(self: *StaticRenderer, comptime format: []const u8, args: anytype) void {
-        self.html.print(format, args);
-    }
-    pub fn escaped(self: *StaticRenderer, value: []const u8) void {
-        self.html.escaped(value);
-    }
-    pub fn node(self: *StaticRenderer, id: u32) void {
-        if (self.emit_node_ids) {
-            self.print(" data-node-id=\"{d}\"", .{id});
+        pub const List = struct {};
+        pub const Child = struct {};
+
+        pub fn add(self: *Self, value: []const u8) void {
+            self.html.add(value);
         }
-    }
-    pub fn attr(self: *StaticRenderer, input: struct { node: u32, name: []const u8, value: ?[]const u8 }) void {
-        _ = input.node;
-        if (input.value) |value| {
-            if (value.len == 0 and isBooleanAttribute(input.name)) {
-                self.html.booleanAttribute(input.name, true);
-            } else {
-                self.html.attribute(input.name, value);
+        pub fn print(self: *Self, comptime format: []const u8, args: anytype) void {
+            self.html.print(format, args);
+        }
+        pub fn escaped(self: *Self, value: []const u8) void {
+            self.html.escaped(value);
+        }
+        pub fn node(self: *Self, id: u32) void {
+            if (self.emit_node_ids) {
+                self.print(" data-node-id=\"{d}\"", .{id});
             }
         }
-    }
-    pub fn visible(self: *StaticRenderer, input: struct { node: u32, value: bool }) void {
-        _ = input.node;
-        if (!input.value) {
-            self.html.add(" hidden");
+        pub fn attr(self: *Self, input: struct { node: u32, name: []const u8, value: ?[]const u8 }) void {
+            _ = input.node;
+            if (input.value) |value| {
+                if (value.len == 0 and isBooleanAttribute(input.name)) {
+                    self.html.booleanAttribute(input.name, true);
+                } else {
+                    self.html.attribute(input.name, value);
+                }
+            }
         }
-    }
-    pub fn text(self: *StaticRenderer, input: struct { node: u32, value: []const u8 }) void {
-        _ = input.node;
-        self.html.escaped(input.value);
-    }
-    pub fn textElement(self: *StaticRenderer, comptime tag: []const u8, input: struct { node: u32, value: []const u8 }) void {
-        self.add("<" ++ tag);
-        self.node(input.node);
-        self.add(">");
-        self.text(input);
-        self.add("</" ++ tag ++ ">");
-    }
-    pub fn formValue(self: *StaticRenderer, input: struct { node: u32, text_value: []const u8 }) void {
-        _ = input.node;
-        self.html.attribute("value", input.text_value);
-    }
-    pub fn focus(self: *StaticRenderer, input: anytype) void {
-        _ = self;
-        _ = input;
-    }
-    pub fn checked(self: *StaticRenderer, input: struct { node: u32, value: bool }) void {
-        _ = input.node;
-        self.html.booleanAttribute("checked", input.value);
-    }
-    pub fn selectedValue(self: *StaticRenderer, input: anytype) void {
-        _ = self;
-        _ = input;
-    }
-    pub fn selectedValues(self: *StaticRenderer, input: anytype) void {
-        _ = self;
-        _ = input;
-    }
-    pub fn textareaValue(self: *StaticRenderer, input: struct { node: u32, value: []const u8 }) void {
-        _ = input.node;
-        const value = input.value;
-        if (value.len > 0 and (value[0] == '\n' or value[0] == '\r')) self.add("\n");
-        self.escaped(value);
-    }
-    pub fn beginList(self: *StaticRenderer, input: anytype) List {
-        _ = self;
-        _ = input;
-        return .{};
-    }
-    pub fn endList(self: *StaticRenderer, list: List) void {
-        _ = self;
-        _ = list;
-    }
-    pub fn keyedList(self: *StaticRenderer, input: anytype) void {
-        _ = self;
-        _ = input;
-    }
-    pub fn beginChild(self: *StaticRenderer, input: anytype) Child {
-        _ = self;
-        _ = input;
-        return .{};
-    }
-    pub fn endChild(self: *StaticRenderer, child: Child) void {
-        _ = self;
-        _ = child;
-    }
-    pub fn order(self: *StaticRenderer, input: anytype) void {
-        _ = self;
-        _ = input;
-    }
-};
+        pub fn visible(self: *Self, input: struct { node: u32, value: bool }) void {
+            _ = input.node;
+            if (!input.value) {
+                self.html.add(" hidden");
+            }
+        }
+        pub fn text(self: *Self, input: struct { node: u32, value: []const u8 }) void {
+            _ = input.node;
+            self.html.escaped(input.value);
+        }
+        pub fn textElement(self: *Self, comptime tag: []const u8, input: struct { node: u32, value: []const u8 }) void {
+            self.add("<" ++ tag);
+            self.node(input.node);
+            self.add(">");
+            self.text(input);
+            self.add("</" ++ tag ++ ">");
+        }
+        pub fn formValue(self: *Self, input: struct { node: u32, text_value: []const u8 }) void {
+            _ = input.node;
+            self.html.attribute("value", input.text_value);
+        }
+        pub fn focus(self: *Self, input: anytype) void {
+            _ = self;
+            _ = input;
+        }
+        pub fn checked(self: *Self, input: struct { node: u32, value: bool }) void {
+            _ = input.node;
+            self.html.booleanAttribute("checked", input.value);
+        }
+        pub fn selectedValue(self: *Self, input: anytype) void {
+            _ = self;
+            _ = input;
+        }
+        pub fn selectedValues(self: *Self, input: anytype) void {
+            _ = self;
+            _ = input;
+        }
+        pub fn textareaValue(self: *Self, input: struct { node: u32, value: []const u8 }) void {
+            _ = input.node;
+            const value = input.value;
+            if (value.len > 0 and (value[0] == '\n' or value[0] == '\r')) self.add("\n");
+            self.escaped(value);
+        }
+        pub fn beginList(self: *Self, input: anytype) List {
+            _ = self;
+            _ = input;
+            return .{};
+        }
+        pub fn endList(self: *Self, list: List) void {
+            _ = self;
+            _ = list;
+        }
+        pub fn keyedList(self: *Self, input: anytype) void {
+            _ = self;
+            _ = input;
+        }
+        pub fn beginChild(self: *Self, input: anytype) Child {
+            _ = self;
+            _ = input;
+            return .{};
+        }
+        pub fn endChild(self: *Self, child: Child) void {
+            _ = self;
+            _ = child;
+        }
+        pub fn order(self: *Self, input: anytype) void {
+            _ = self;
+            _ = input;
+        }
+    };
+}
+
+/// Append static HTML directly to a caller-owned stream. The caller handles
+/// flushing and discards any partial output if rendering or flushing fails.
+pub fn renderHtmlTo(out: *std.Io.Writer, template_module: anytype, model: anytype) !void {
+    const Stream = @import("html.zig").StreamingWriter;
+    var writer = Stream{ .out = out };
+    var renderer = StaticProjection(Stream){ .html = &writer };
+    template_module.project(&renderer, model);
+    if (writer.write_failed) return error.WriteFailed;
+    if (writer.failed) return error.InvalidProjection;
+}
 
 pub fn renderHtml(writer: *Html, template_module: anytype, model: anytype) void {
     var renderer = StaticRenderer{ .html = writer };

@@ -191,6 +191,30 @@ module roots, generated projections, allocation failures and compiler
 diagnostics. The template tests also build an independent Zig package using
 the public compiler artifact shown above.
 
+## Rendering static HTML to a stream
+
+Use `gui.renderHtmlTo` to append a compiled template directly to a borrowed
+`*std.Io.Writer`. For example, a native generator can write a fragment in
+the middle of an existing document.
+
+```zig
+try out.writeAll("<main>");
+try gui.renderHtmlTo(out, @import("panel"), model);
+try out.writeAll("</main>");
+```
+
+The output matches `gui.renderHtml`, including escaping and textarea newline
+handling. Both omit hydration node IDs. For bounded output with node IDs use
+`gui.renderHtmlWithNodes` and a `gui.html.Writer`.
+
+The stream path uses the destination's buffer without reserving space for a
+whole document. Keep the model and writer alive for the call. The caller owns
+flushing and closing. A failed write returns `error.WriteFailed`. Rejected
+bindings, invalid keys and exceeded loop limits return `error.InvalidProjection`.
+Either error can leave a prefix in the destination. When publishing a complete
+file, render into a temporary file and publish it only after successful
+rendering and flushing.
+
 ## Composing independently compiled panels
 
 A generated module supports `Scoped(.{ .first = 1000, .count = 10000 })`.
