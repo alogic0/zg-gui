@@ -191,3 +191,52 @@ test "diagram admission refuses capacity key collisions and invalid geometry bef
     try std.testing.expectEqual(@as(usize, 0), snapshot.len);
     try std.testing.expectEqual(@as(usize, 0), view.keys.count());
 }
+
+test "the public adapter projects class and entity relationships within scene limits" {
+    const cases = [_]struct { source: []const u8, part: []const u8 }{
+        .{ .source = "classDiagram\n Shape <|-- Circle", .part = "zig-diagram-class-name" },
+        .{ .source = "erDiagram\n A ||--o{ B : owns", .part = "zig-diagram-er-many" },
+    };
+    for (cases) |case| {
+        try std.testing.expectError(error.LimitExceeded, engine.buildScene(.{
+            .allocator = std.testing.allocator,
+            .source = case.source,
+            .limits = .{ .max_nodes = 1 },
+        }));
+        var scene = try engine.buildScene(.{ .allocator = std.testing.allocator, .source = case.source });
+        defer scene.deinit();
+        var view = View{};
+        var snapshot = P.Snapshot{};
+        var bytes: [32768]u8 = undefined;
+        var html = gui.html.Writer{ .buffer = &bytes };
+        var p = P{ .html = &html, .next = &snapshot };
+        try view.project(&p, .{ .scene = &scene, .namespace = ns, .description = "Relationships" });
+        try std.testing.expect(std.mem.indexOf(u8, html.slice(), case.part) != null);
+    }
+}
+
+test "state terminal circle keeps its outline and removes it with a local patch" {
+    var scene = try engine.buildScene(.{ .allocator = std.testing.allocator, .source = "stateDiagram-v2\n [*] --> Ready\n Ready --> [*]" });
+    defer scene.deinit();
+    var view = View{};
+    var before = P.Snapshot{};
+    var after = P.Snapshot{};
+    var bytes: [32768]u8 = undefined;
+    var patch_bytes: [2048]u8 = undefined;
+    var html = gui.html.Writer{ .buffer = &bytes };
+    var output = gui.html.Writer{ .buffer = &patch_bytes };
+    var patches = gui.patch.Writer{ .output = &output };
+    var p = P{ .html = &html, .next = &before };
+    const options = diagrams.ProjectOptions{ .scene = &scene, .namespace = ns, .description = "States" };
+    try view.project(&p, options);
+    try std.testing.expect(std.mem.indexOf(u8, html.slice(), "fill=\"none\" stroke=\"currentColor\"") != null);
+    for (scene.elements.items) |*element| {
+        if (element.shape == .circle) element.shape.circle.outlined = false;
+    }
+    html.len = 0;
+    p = .{ .html = &html, .next = &after, .previous = &before, .patches = &patches, .writing = false };
+    try view.project(&p, options);
+    try std.testing.expect(std.mem.indexOf(u8, output.slice(), "\tfill\n") != null);
+    try std.testing.expect(std.mem.indexOf(u8, output.slice(), "\tstroke\n") != null);
+    try std.testing.expect(std.mem.indexOf(u8, output.slice(), "H\t") == null);
+}

@@ -28,8 +28,8 @@ test "browser diagrams: retained geometry focus two namespaces failed sources an
         \\assert.ok(shape === flow.querySelector('[data-diagram-name="Read"][data-diagram-part="0"] rect'));
         \\assert.ok(flow.querySelector('[data-diagram-name="Extra"]') && !flow.querySelector('[data-diagram-name="Check"]'));
         \\const before = flow.innerHTML;
-        \\set('classDiagram');
-        \\assert.equal(flow.innerHTML, before); assert.ok(root.querySelector('#flow-error').textContent.length > 0);
+        \\set('classDiagram\n class Shape');
+        \\assert.equal(flow.innerHTML, before); assert.ok(root.querySelector('#flow-error').textContent.includes('flowchart'));
         \\assert.equal(input.getAttribute('aria-invalid'), 'true'); assert.ok(document.activeElement === input);
         \\set(''); assert.equal(flow.innerHTML, before);
         \\set('graph TD\n Read[Recovered] --> Extra[Another step]');

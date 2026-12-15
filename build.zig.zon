@@ -14,8 +14,8 @@
             .hash = "zig_cdp-0.5.3-_HsZ7B07CgA6V6gOp7ekwrMoUpch4mHfLbE9LK0SqqQC",
         },
         .diagram_engine = .{
-            .url = "git+https://github.com/alogic0/zig-mermaid-viewer.git#e0fd059787e40ba03e262e92332d2e1a5bd6e634",
-            .hash = "zig_mermaid-0.9.5-sAKmolcrAwDKTwFlpHyUb__n7Fga225tqMvv82EpiKbu",
+            .url = "git+https://github.com/alogic0/zig-mermaid-viewer.git#fa8c1b600ad54d930c28462501e0d5fded99d97f",
+            .hash = "zig_mermaid-0.14.0-sAKmondpBACENFkYp03ZkmZypL2_YduYt6YRgWPbKDIq",
             .lazy = true,
         },
     },

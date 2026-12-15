@@ -67,6 +67,11 @@ fn errorMessage(err: anyerror) []const u8 {
 }
 
 fn scene(allocator: std.mem.Allocator, source: []const u8) !diagrams.Scene {
+    // Keep the two editor previews bounded to their documented diagram types.
+    const text = std.mem.trimStart(u8, source, " \t\r\n");
+    if (text.len == 0) return error.EmptyDiagram;
+    if (!std.mem.startsWith(u8, text, "flowchart ") and !std.mem.startsWith(u8, text, "graph ") and
+        !std.mem.startsWith(u8, text, "sequenceDiagram")) return error.UnsupportedDiagramType;
     return diagrams.engine.buildScene(.{ .allocator = allocator, .source = source, .limits = .{ .max_source_bytes = 4096, .max_nodes = 32, .max_edges = 64, .drawing = .{ .max_elements = 128, .max_data_bytes = 64 * 1024 } } });
 }
 
@@ -189,12 +194,20 @@ pub export fn getSvgLength() u32 {
 }
 
 test "diagram example preserves accepted sources after invalid input and exports both types" {
-    try std.testing.expect(init() > 0);
-    @memcpy(exchange[0..12], "classDiagram");
-    try std.testing.expect(setInput(1, 12) > 0);
-    try std.testing.expect(dispatch(1, 0) > 0);
-    try std.testing.expectEqualStrings(samples[0], state.accepted[0].slice());
-    try std.testing.expect(state.errors[0].len > 0);
+    const unsupported = [_][]const u8{
+        "classDiagram",
+        "  classDiagram\n class Shape",
+        "stateDiagram-v2\n [*] --> Ready",
+        "erDiagram\n A ||--o{ B : owns",
+    };
+    for (unsupported) |draft| {
+        try std.testing.expect(init() > 0);
+        @memcpy(exchange[0..draft.len], draft);
+        try std.testing.expect(setInput(1, @intCast(draft.len)) > 0);
+        try std.testing.expect(dispatch(1, 0) > 0);
+        try std.testing.expectEqualStrings(samples[0], state.accepted[0].slice());
+        try std.testing.expectEqualStrings(errorMessage(error.UnsupportedDiagramType), state.errors[0]);
+    }
     try std.testing.expectEqualStrings(samples[1], state.accepted[1].slice());
     try std.testing.expectEqual(@as(u32, 1), exportSvg(0));
     try std.testing.expect(std.mem.indexOf(u8, svg_output[0..svg_len], "Read source") != null);

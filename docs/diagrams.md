@@ -20,6 +20,15 @@ support, and `scene.renderSvg(allocator)` for standalone export. Every returned
 scene owns its strings/geometry and requires `scene.deinit()`; callers free
 exported SVG through its allocator.
 
+The pinned Mermaid 0.14.0 engine also builds class, state and entity
+relationship scenes. The adapter projects their typed primitives and
+preserves the outlined terminal ring of a state diagram. Engines without
+the optional circle outline field remain compatible. The two-editor example
+continues to accept only `flowchart`, `graph` and `sequenceDiagram` sources.
+Unsupported drafts leave the accepted preview and SVG export available.
+See [request 093](requests/093-diagram-scene-compatibility.md) for the
+compatibility checks and measurements with Zig 0.17.1.
+
 Instantiate the GUI and layout dependencies for the same target/optimization.
 Programmatic consumers may also build the engine's public diagram structures
 and capture `layout.draw(.{ .allocator, .sink })` through its owned scene builder.

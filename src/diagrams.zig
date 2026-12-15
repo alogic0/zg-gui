@@ -163,7 +163,14 @@ fn projectShape(p: anytype, input: struct { element: engine.drawing.Element, nod
     p.attr(.{ .node = node, .name = "class", .value = e.class });
     switch (e.shape) {
         .rect => |r| inline for (.{ "x", "y", "width", "height", "rx", "ry" }) |f| try number(p, node, f, @field(r, f)),
-        .circle => |c| inline for (.{ "cx", "cy", "r" }) |f| try number(p, node, f, @field(c, f)),
+        .circle => |c| {
+            inline for (.{ "cx", "cy", "r" }) |f| try number(p, node, f, @field(c, f));
+            // Older caller-selected engines have only filled circles.
+            if (@hasField(@TypeOf(c), "outlined")) {
+                p.attr(.{ .node = node, .name = "fill", .value = if (c.outlined) "none" else null });
+                p.attr(.{ .node = node, .name = "stroke", .value = if (c.outlined) "currentColor" else null });
+            }
+        },
         .polygon => |points| {
             var bytes: [8192]u8 = undefined;
             var writer = gui.html.Writer{ .buffer = &bytes };
