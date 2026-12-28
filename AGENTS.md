@@ -21,6 +21,24 @@ This repository provides a general-purpose Zig/WASM GUI framework.
 
 See [contributing](docs/contributing.md) and the [roadmap](docs/roadmap.md).
 
+## Zig and browser responsibilities
+
+- Prioritize type safety, testability and maintainability. A modest increase
+  in total download size is acceptable for a clearer, safer framework design.
+  Measure JavaScript and Wasm size together and report runtime costs when
+  relevant. Avoid optimizing for JavaScript line count.
+- Implement reusable framework logic in Zig, including projection comparison,
+  mutation selection and command construction. Expose typed Zig APIs for
+  browser capabilities. Consumers retain application decisions and policy.
+- Keep runtime JavaScript focused on browser integration, including protocol
+  validation, DOM operations, browser events and browser-owned handles.
+  Return observations and failures through typed contracts. Validate commands,
+  events and results at runtime when they cross the Zig–JavaScript boundary.
+- Cover each new or migrated framework decision with native Zig tests,
+  including invalid input and failure cases. Use browser tests for behavior
+  that depends on real browser APIs. Run `zig build test-all` for changes to
+  shared browser contracts.
+
 ## Verification and commits
 
 Create a commit for each cohesive, working implementation slice. Before committing:
