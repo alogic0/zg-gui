@@ -1,0 +1,44 @@
+{
+  "schema_version": 1,
+  "rules": [
+    {
+      "name": "Core must stay independent of optional providers and tests",
+      "from": [{"prefix": "src/", "tests": "exclude", "exclude_paths": ["src/math.zig", "src/diagrams.zig"]}],
+      "deny": [{"exact": "src/math.zig"}, {"exact": "src/diagrams.zig"}, {"tests": "only"}]
+    },
+    {
+      "name": "Rendering and state must stay independent of browser adapters",
+      "from": [{"prefix": "src/", "tests": "exclude", "exclude_paths": ["src/root.zig", "src/browser.zig", "src/math.zig", "src/diagrams.zig"]}],
+      "deny": [{"exact": "src/browser.zig"}]
+    }
+  ],
+  "imports": {
+    "strict_modules": true,
+    "include_inline_tests": false,
+    "modules": [
+      {"name": "std", "path": null},
+      {"name": "zg_gui", "path": "src/root.zig"},
+      {"name": "diagram_engine", "path": null},
+      {"name": "math_typesetter", "path": null}
+    ]
+  },
+  "architecture": {
+    "domains": [
+      {"name": "public-api", "root": "src/root.zig"},
+      {"name": "browser", "root": "src/browser.zig"},
+      {"name": "charts", "root": "src/charts.zig"},
+      {"name": "charts-tests", "root": "src/charts_test.zig"},
+      {"name": "compact-key", "root": "src/compact_key.zig"},
+      {"name": "diagrams", "root": "src/diagrams.zig"},
+      {"name": "html", "root": "src/html.zig"},
+      {"name": "math", "root": "src/math.zig"},
+      {"name": "namespace", "root": "src/namespace.zig"},
+      {"name": "patch", "root": "src/patch.zig"},
+      {"name": "projection", "root": "src/projection.zig"},
+      {"name": "snapshot", "root": "src/snapshot.zig"},
+      {"name": "template", "root": "src/template.zig"},
+      {"name": "window", "root": "src/window.zig"}
+    ],
+    "forbid_cycles": true
+  }
+}

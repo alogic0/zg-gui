@@ -101,14 +101,18 @@ Install Chrome or Chromium on Linux for the native browser checks. The
 [CDP guide](tools/lib/README.md) lists the supported browser locations.
 
 ```sh
-zig build test
-zig build test-browser
+zig build check-architecture
+zig build test-all
 ```
 
-`zig build test` runs the native framework, template compiler, workspace, and
-tool tests. The browser suite checks the examples, recovery, retained DOM
-objects, focus, selection, desktop/mobile layout, and generated-template edge
-cases through `cdp`.
+`test-all` combines `zig build test` for native framework, compiler, workspace
+and tool checks with `zig build test-browser` for real CDP scenarios. The
+browser suite checks the examples, recovery, retained DOM objects, focus,
+selection, desktop/mobile layout and generated-template edge cases. Pass
+`-Dtest-browser-path=/absolute/path/to/chrome` to select a specific executable.
+
+[CI checks](docs/contributing.md#ci-checks) run both commands on pushes and
+pull requests. JavaScript and Wasm sizes and snapshot timings are advisory.
 
 The [showcase guide](docs/workspace-showcase.md#measurements) records artifact
 size, memory, and representative patch work. These are example measurements,

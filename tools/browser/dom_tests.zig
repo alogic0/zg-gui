@@ -19,10 +19,23 @@ test "browser datetime: canonical instants round trip local formatting" {
 }
 
 test "browser dom: DOM host retains controls and validates typed patch commands" {
+    // Feed the actual Zig wire format to the browser so changes on either
+    // side of the boundary have to agree, including escaped text.
+    const gui = @import("zg_gui");
+    var buffer: [256]u8 = undefined;
+    var output = gui.html.Writer{ .buffer = &buffer };
+    var writer = gui.patch.Writer{ .output = &output };
+    writer.text(.{ .node = 3, .value = "two\n🧭" });
+    writer.attribute(.{ .node = 3, .name = "aria-label", .value = "label" });
+    writer.checked(.{ .node = 4, .value = true });
+    try std.testing.expect(!output.failed);
+    const stream = try std.json.Stringify.valueAlloc(std.testing.allocator, output.slice(), .{});
+    defer std.testing.allocator.free(stream);
     var guard = try Harness.getSession(std.testing.allocator, std.testing.io);
     defer guard.deinit();
     try guard.goto("/dom.js");
-    try guard.evalCheck(
+    const script = try std.mem.concat(std.testing.allocator, u8, &.{
+        "const zigPatch = ", stream, ";\n",
         \\const { createDomHost } = await import('/dom.js');
         \\const root = document.createElement('main'); document.body.append(root);
         \\const dom = createDomHost({ root });
@@ -39,10 +52,12 @@ test "browser dom: DOM host retains controls and validates typed patch commands"
         \\const owner = root.firstElementChild;
         \\const input = root.querySelector('[data-node-id="2"]');
         \\input.focus(); input.setSelectionRange(1, 3);
-        \\dom.applyPatchStream('T\t3\t"two\\n🧭"\nA\t3\taria-label\tlabel\nC\t4\ttrue\n');
+        \\dom.applyPatchStream(zigPatch);
         \\const retained = owner === root.firstElementChild && input.isConnected && document.activeElement === input && input.selectionStart === 1 && input.selectionEnd === 3;
         \\dom.applyPatchStream('A\t3\tdraggable\ttrue\n');
         \\const dragHandle = root.querySelector('[data-node-id="3"]');
+        \\assert.equal(dragHandle.getAttribute('aria-label'), 'label');
+        \\assert.equal(dragHandle.textContent, 'two\n🧭');
         \\if (!dragHandle.draggable) throw new Error('drag eligibility was not applied');
         \\dom.applyPatchStream('A\t3\tdraggable\tfalse\n');
         \\if (dragHandle.draggable || dragHandle.getAttribute('draggable') !== 'false') throw new Error('false drag value was not retained');
@@ -54,6 +69,13 @@ test "browser dom: DOM host retains controls and validates typed patch commands"
         \\const moved = row.isConnected && document.activeElement === rowInput && root.querySelector('[data-node-id="5"]').lastElementChild === row;
         \\dom.applyPatchStream('V\t2\t"updated"\nA\t3\thidden\t\nR\t3\thidden\nF\t2\tend\n');
         \\const focused = document.activeElement === input && input.selectionStart === 7;
+        \\for (const stream of ['?\t3\thidden\n', 'T\t3\n', 'T\t3\t"extra"\tfield\n']) {
+        \\  try { dom.applyPatchStream(stream); } catch (error) {
+        \\    if (!(error instanceof Error) || dragHandle.hidden || dragHandle.textContent !== 'two\n🧭') throw error;
+        \\    continue;
+        \\  }
+        \\  throw new Error('invalid patch accepted: ' + stream);
+        \\}
         \\let rejected = 0;
         \\for (const stream of ['T\t999\t"absent"\n', 'A\t3\tonclick\tevil\n', 'C\t3\ttrue\n', 'H\t3\t42\n', 'M\t6\t3\tafter\n', 'A\t3\thref\tjavascript:alert(1)\n']) {
         \\  try { dom.applyPatchStream(stream); } catch { rejected++; }
@@ -65,7 +87,9 @@ test "browser dom: DOM host retains controls and validates typed patch commands"
         \\assert.deepEqual({ retained, moved, focused, dateFormatted, checked: root.querySelector('[data-node-id="4"]').checked, rejected }, { retained: true, moved: true, focused: true, dateFormatted: true, checked: true, rejected: 7 });
         \\dom.dispose(); root.remove();
         \\return true;
-    );
+    });
+    defer std.testing.allocator.free(script);
+    try guard.evalCheck(script);
 }
 
 test "browser dom: table section patches retain table header row controls and focus" {

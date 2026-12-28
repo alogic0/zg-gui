@@ -1,12 +1,13 @@
 const std = @import("std");
 const cdp = @import("cdp");
 const J = cdp.journey;
+const browser_options = J.Browser.Options{ .executable = @import("browser_options").executable };
 
 test "owned browser shutdown removes the profile after process exit" {
     var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
     defer arena.deinit();
     const io = std.testing.io;
-    const browser = try J.Browser.start(arena.allocator(), io);
+    const browser = try J.Browser.startWithOptions(arena.allocator(), io, browser_options);
     browser.stop();
     try std.testing.expect(browser.child.pid == null);
     try std.testing.expectError(error.FileNotFound, std.Io.Dir.cwd().access(io, browser.profile, .{}));
@@ -32,7 +33,7 @@ test "CDP exact numeric reply identity" {
 test "stale interception callbacks keep the browser session usable" {
     var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
     defer arena.deinit();
-    const browser = try J.Browser.start(arena.allocator(), std.testing.io);
+    const browser = try J.Browser.startWithOptions(arena.allocator(), std.testing.io, browser_options);
     defer browser.stop();
     const p = try browser.page(&.{"http://fixture.invalid"});
     defer p.close();
@@ -50,7 +51,7 @@ test "owned CDP actual input upload download isolation and origin denial" {
     defer arena.deinit();
     const a = arena.allocator();
     const io = std.testing.io;
-    const browser = try J.Browser.start(a, io);
+    const browser = try J.Browser.startWithOptions(a, io, browser_options);
     defer browser.stop();
     const p = try browser.page(&.{});
     defer p.close();

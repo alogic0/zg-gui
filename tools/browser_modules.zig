@@ -1,0 +1,113 @@
+//! Every browser module shipped by the repository needs a reviewable reason.
+const std = @import("std");
+const Module = struct { name: []const u8, why_browser: []const u8 };
+
+const runtime = [_]Module{
+    .{ .name = "auto-start.js", .why_browser = "Start declared applications when the DOM is ready." },
+    .{ .name = "browser-host.js", .why_browser = "Execute Zig requests using window and document APIs." },
+    .{ .name = "dom.js", .why_browser = "Validate patch commands and apply them to live DOM nodes." },
+    .{ .name = "file-host.js", .why_browser = "Access browser-owned file handles and controls." },
+    .{ .name = "local-datetime.js", .why_browser = "Format instants using the browser's local timezone." },
+    .{ .name = "math-host.js", .why_browser = "Apply validated MathML to the document." },
+    .{ .name = "navigation.js", .why_browser = "Integrate browser history, scroll positions and link events." },
+    .{ .name = "node-registry.js", .why_browser = "Retain live DOM references for Zig node IDs." },
+    .{ .name = "prepaint.js", .why_browser = "Apply presentation before browser paint and Wasm startup." },
+    .{ .name = "projection-worker.js", .why_browser = "Run Wasm inside a web worker and transfer results." },
+    .{ .name = "runtime.js", .why_browser = "Connect browser events, Wasm exports and host operations." },
+    .{ .name = "startup.js", .why_browser = "Mount applications declared by the host document." },
+    .{ .name = "worker-host.js", .why_browser = "Connect worker messages to the main-thread DOM." },
+};
+
+const examples = [_]Module{
+    .{ .name = "charts.js", .why_browser = "Mount the chart example in the document." },
+    .{ .name = "demo-theme.js", .why_browser = "Read the theme preference before paint." },
+    .{ .name = "demo.js", .why_browser = "Load the demo and bind browser controls." },
+    .{ .name = "diagrams.js", .why_browser = "Mount the optional diagram example." },
+    .{ .name = "workspace-session.js", .why_browser = "Mount the workspace and attach browser session hooks." },
+    .{ .name = "workspace.js", .why_browser = "Start the workspace from its host document." },
+};
+
+// Report each installed response independently. Examples use different
+// subsets, so a sum over the entire directory would overstate page sizes.
+pub fn main(init: std.process.Init) !void {
+    var dir = try std.Io.Dir.cwd().openDir(init.io, "zig-out/web", .{ .iterate = true });
+    defer dir.close(init.io);
+    var walker = try dir.walk(init.gpa);
+    defer walker.deinit();
+    var output: [4096]u8 = undefined;
+    var stdout = std.Io.File.stdout().writer(init.io, &output);
+    try stdout.interface.writeAll("     bytes       gzip  asset\n");
+    var saw_wasm = false;
+    while (try walker.next(init.io)) |entry| {
+        if (entry.kind != .file) continue;
+        const wasm = std.mem.endsWith(u8, entry.basename, ".wasm");
+        if (!wasm and !isScript(entry.basename)) continue;
+        saw_wasm = saw_wasm or wasm;
+        const bytes = try dir.readFileAlloc(init.io, entry.path, init.gpa, .limited(128 << 20));
+        defer init.gpa.free(bytes);
+        var scratch: [4096]u8 = undefined;
+        var compressed = std.Io.Writer.Discarding.init(&scratch);
+        var window: [std.compress.flate.max_window_len]u8 = undefined;
+        var gzip = try std.compress.flate.Compress.init(&compressed.writer, &window, .gzip, .level_6);
+        try gzip.writer.writeAll(bytes);
+        try gzip.finish();
+        try stdout.interface.print("{d:>10} {d:>10}  {s}\n", .{ bytes.len, compressed.fullCount(), entry.path });
+    }
+    try stdout.interface.flush();
+    if (!saw_wasm) return error.BuildExamplesFirst;
+}
+
+fn isScript(name: []const u8) bool {
+    for ([_][]const u8{ ".js", ".mjs", ".cjs" }) |suffix| {
+        if (std.ascii.endsWithIgnoreCase(name, suffix)) return true;
+    }
+    return false;
+}
+
+fn check(dir: std.Io.Dir, comptime allowed: []const Module, label: []const u8) !void {
+    var found: [allowed.len]bool = @splat(false);
+    var walker = try dir.walk(std.testing.allocator);
+    defer walker.deinit();
+    while (try walker.next(std.testing.io)) |entry| {
+        if (entry.kind == .directory) continue;
+        if (entry.kind != .file) return error.UnexpectedBrowserAsset;
+        if (!isScript(entry.basename)) continue;
+        for (allowed, 0..) |module, index| {
+            if (!std.mem.eql(u8, entry.path, module.name)) continue;
+            if (std.mem.trim(u8, module.why_browser, " \n\t\r").len == 0) return error.MissingBrowserRationale;
+            found[index] = true;
+            break;
+        } else {
+            if (label.len > 0) std.debug.print("Unreviewed module {s}/{s}. Record its browser requirement in tools/browser_modules.zig.\n", .{ label, entry.path });
+            return error.UnreviewedBrowserModule;
+        }
+    }
+    for (allowed, found) |module, present| {
+        if (present) continue;
+        if (label.len > 0) std.debug.print("Missing or duplicate module {s}/{s}. Check tools/browser_modules.zig.\n", .{ label, module.name });
+        return error.StaleBrowserModule;
+    }
+}
+
+test "reviewed runtime and example browser modules" {
+    inline for (.{ "web", "examples/web" }, .{ &runtime, &examples }) |path, modules| {
+        var dir = try std.Io.Dir.cwd().openDir(std.testing.io, path, .{ .iterate = true, .follow_symlinks = false });
+        defer dir.close(std.testing.io);
+        try check(dir, modules, path);
+    }
+}
+
+test "fail on missing modules, blank justifications and nested unreviewed scripts" {
+    const io = std.testing.io;
+    var tmp = std.testing.tmpDir(.{ .iterate = true });
+    defer tmp.cleanup();
+    const allowed = &[_]Module{.{ .name = "host.js", .why_browser = "Mount the document." }};
+    try std.testing.expectError(error.StaleBrowserModule, check(tmp.dir, allowed, ""));
+    try tmp.dir.writeFile(io, .{ .sub_path = "host.js", .data = "" });
+    try tmp.dir.writeFile(io, .{ .sub_path = "index.html", .data = "" });
+    try check(tmp.dir, allowed, "");
+    try std.testing.expectError(error.MissingBrowserRationale, check(tmp.dir, &.{.{ .name = "host.js", .why_browser = " " }}, ""));
+    try tmp.dir.createDir(io, "nested", .default_dir);
+    try tmp.dir.writeFile(io, .{ .sub_path = "nested/extra.MJS", .data = "" });
+    try std.testing.expectError(error.UnreviewedBrowserModule, check(tmp.dir, allowed, ""));
+}

@@ -36,8 +36,10 @@ See [contributing](docs/contributing.md) and the [roadmap](docs/roadmap.md).
   events and results at runtime when they cross the Zig–JavaScript boundary.
 - Cover each new or migrated framework decision with native Zig tests,
   including invalid input and failure cases. Use browser tests for behavior
-  that depends on real browser APIs. Run `zig build test-all` for changes to
-  shared browser contracts.
+  that depends on real browser APIs. Run `zig build check-architecture` for
+  source dependencies and browser assets, then `zig build test-all` for
+  changes to shared browser contracts. Document the browser requirement
+  for new scripts in `tools/browser_modules.zig`.
 
 ## Verification and commits
 

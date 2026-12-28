@@ -1,0 +1,64 @@
+name: Framework checks
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: Architecture, native and browser tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+
+      - name: Install Zig
+        working-directory: ${{ runner.temp }}
+        run: |
+          version=0.17.1
+          archive="zig-x86_64-linux-$version.tar.xz"
+          curl -fsSL --retry 3 "https://pkg.hexops.org/zig/$archive" -o zig.tar.xz ||
+            curl -fsSL --retry 3 "https://ziglang.org/download/$version/$archive" -o zig.tar.xz
+          echo '3581863e3cbcfd0fce0efc682ce7e9e93da96668a977791d356a26d2a7e9b17a  zig.tar.xz' | sha256sum -c -
+          tar -xJf zig.tar.xz
+          echo "$RUNNER_TEMP/zig-x86_64-linux-$version" >> "$GITHUB_PATH"
+
+      - name: Check architecture
+        run: |
+          test "$(zig version)" = "$(cat .zigversion)"
+          zig build check-architecture -j2 --summary line
+
+      - name: Install Chrome for Testing
+        working-directory: ${{ runner.temp }}
+        run: |
+          version=159.0.8154.112
+          curl -fsSL --retry 3 "https://storage.googleapis.com/chrome-for-testing-public/$version/linux64/chrome-linux64.zip" -o chrome.zip
+          echo '6b10f4a9d82f26bff4c2ad4884f3ff955245de7cd8c9ec0745eee485fdd2f4eb  chrome.zip' | sha256sum -c -
+          unzip -q chrome.zip
+          ./chrome-linux64/chrome --version
+          # Ubuntu restricts unprivileged user namespaces. Use its installed Chrome helper.
+          if test -x /opt/google/chrome/chrome-sandbox; then
+            echo CHROME_DEVEL_SANDBOX=/opt/google/chrome/chrome-sandbox >> "$GITHUB_ENV"
+          fi
+
+      - name: Run native and browser regression tests
+        run: zig build test-all -j2 --summary line -Dtest-browser-path="$RUNNER_TEMP/chrome-linux64/chrome"
+
+      - name: Report example sizes and snapshot timings
+        continue-on-error: true
+        shell: bash
+        run: |
+          {
+            echo '### Advisory measurements'
+            echo 'Each asset is measured separately. Examples load different subsets.'
+            echo '~~~'
+            zig run tools/browser_modules.zig
+            zig build bench -j2 2>&1 | sed -n '/^ Benchmark: /,$p'
+            echo '~~~'
+          } | tee -a "$GITHUB_STEP_SUMMARY"

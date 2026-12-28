@@ -19,7 +19,9 @@ pub const Harness = struct {
                 arena.?.deinit();
                 arena = null;
             }
-            browser = try cdp.journey.Browser.start(arena.?.allocator(), io);
+            browser = try cdp.journey.Browser.startWithOptions(arena.?.allocator(), io, .{
+                .executable = @import("browser_options").executable,
+            });
             errdefer {
                 browser.?.stop();
                 browser = null;

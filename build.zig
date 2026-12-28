@@ -69,6 +69,25 @@ pub fn build(b: *std.Build) void {
     }
     if (b.option(bool, "static-only", "Expose just the GUI module, template compiler and site assembler") orelse false) return;
 
+    if (b.isRoot()) {
+        const architecture = b.step("check-architecture", "Check framework imports and browser modules");
+        if (b.lazyDependency("source_audit", .{ .target = b.graph.host, .optimize = .debug })) |audit| {
+            const imports = b.addRunArtifact(audit.artifact("zig-source-audit"));
+            imports.addArgs(&.{ "--root", ".", "--include", "src", "--rules", "tools/architecture.json" });
+            imports.setCwd(b.path("."));
+            imports.has_side_effects = true;
+            architecture.dependOn(&imports.step);
+        }
+        const modules = b.addRunArtifact(b.addTest(.{ .root_module = b.createModule(.{
+            .root_source_file = b.path("tools/browser_modules.zig"),
+            .target = b.graph.host,
+            .optimize = .debug,
+        }) }));
+        modules.setCwd(b.path("."));
+        modules.has_side_effects = true;
+        architecture.dependOn(&modules.step);
+    }
+
     const site_tests = b.step("test-site", "Test static site assembly");
     site_tests.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = site_module })).step);
     const test_tokenizer = b.dependency("zig_html_tokenizer", .{ .target = b.graph.host, .optimize = .debug });
@@ -436,31 +455,38 @@ pub fn build(b: *std.Build) void {
     const serve_step = b.step("serve", "Run local development web server");
     serve_step.dependOn(&run_serve.step);
 
+    const browser_options = b.addOptions();
+    browser_options.addOption(bool, "diagrams", diagrams_enabled);
+    browser_options.addOption(?[]const u8, "executable", b.option([]const u8, "test-browser-path", "Chrome or Chromium executable for all CDP tests"));
+    const browser_imports = [_]std.Build.Module.Import{
+        .{ .name = "cdp", .module = cdp },
+        .{ .name = "browser_options", .module = browser_options.createModule() },
+    };
     const tools_tests = b.addTest(.{
         .root_module = b.createModule(.{
             .root_source_file = b.path("tools/tools_test.zig"),
             .target = b.graph.host,
             .optimize = .debug,
-            .imports = &.{.{ .name = "cdp", .module = cdp }},
+            .imports = &browser_imports,
         }),
     });
     const run_tools_tests = b.addRunArtifact(tools_tests);
     run_tools_tests.setCwd(b.path("."));
+    run_tools_tests.has_side_effects = true;
     const tools_step = b.step("test-tools", "Test native repository tools and CDP protocol");
     tools_step.dependOn(&run_tools_tests.step);
     b.top_level_steps.get("test").?.step.dependOn(tools_step);
 
-    const browser_options = b.addOptions();
-    browser_options.addOption(bool, "diagrams", diagrams_enabled);
     const browser_unit_tests = b.addTest(.{
         .filters = if (browser_filter) |filter| b.allocator.dupe([]const u8, &.{filter}) catch @panic("OOM") else &.{},
         .root_module = b.createModule(.{
             .root_source_file = b.path("tools/browser_tests.zig"),
             .target = b.graph.host,
             .optimize = .debug,
-            .imports = &.{ .{ .name = "cdp", .module = cdp }, .{ .name = "browser_options", .module = browser_options.createModule() } },
+            .imports = &browser_imports,
         }),
     });
+    browser_unit_tests.root_module.addImport("zg_gui", test_gui);
     const run_browser_unit_tests = b.addRunArtifact(browser_unit_tests);
     run_browser_unit_tests.setCwd(b.path("."));
     // Browser journeys consume installed assets and external browser state.

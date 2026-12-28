@@ -4,6 +4,11 @@
     .version = "0.1.0",
     .minimum_zig_version = "0.17.1",
     .dependencies = .{
+        .source_audit = .{
+            .lazy = true,
+            .url = "git+https://github.com/alogic0/zig-source-audit.git#bfea18b8fd1ba6261a1048cbe37b8fabe56195ba",
+            .hash = "source_audit-0.2.0-FaX7WNJfAQAS196uFDrreEIafvi5U3E1bhlbgPFXM8F4",
+        },
         .zig_html_tokenizer = .{
             .url = "git+https://github.com/alogic0/zig-html-tokenizer.git#a5cfa335a3066bdfa2224618c7b3c539584cf5af",
             .hash = "zig_html_tokenizer-0.1.0-e-neHvEmCQCvfIl0dQ8tee99oL1LvdDnq3LEQU5a5mSG",

@@ -33,6 +33,37 @@ JavaScript responsible for protocol validation and DOM application; state
 comparison and mutation selection remain in Zig. Preserve the smallest stable
 owner of a changed value and retain unrelated controls and focus.
 
+## CI checks
+
+The [workflow](../.github/workflows/ci.yml) runs on every push and pull
+request. Reproduce its required checks from the repository root.
+
+1. Run `zig build check-architecture`. The [import rules](../tools/architecture.json)
+   assign each file under `src` to a domain. Declare new domains when
+   adding files. A cycle across domains, an unknown import or a forbidden
+   path fails the check. The core must remain independent of optional
+   adapters and test code. Rendering and state must stay independent of
+   the browser adapter. Inline test imports are excluded.
+2. Record each new script in the [module inventory](../tools/browser_modules.zig)
+   with a specific browser requirement. The same architecture command scans
+   `web/` and `examples/web/` recursively for `.js`, `.mjs` and `.cjs`.
+   Missing, duplicate, unlisted or unjustified entries fail. Explain edits
+   to existing scripts in the pull request. Reviewers check whether the
+   decisions belong in Zig and whether failures cross a typed boundary.
+3. Run `zig build test-all` with Chrome or Chromium installed. Both native
+   tests and real browser tests must pass. A missing browser or a regression
+   such as accepting an unknown patch command fails the CI job. The DOM
+   test sends actual Zig writer output to the browser and exercises invalid
+   commands. To isolate that test, run
+   `zig build test-browser -Dbrowser-filter='validates typed patch'`.
+
+After building, run `zig run tools/browser_modules.zig` for the same raw and
+gzip level 6 sizes the job summary shows for JavaScript and Wasm. Run
+`zig build bench` for snapshot timings. Review the combined
+cost of the assets used together. Measurement failures and size changes
+are advisory. GitHub branch rules control whether a failing job prevents
+merging. See [request 095](requests/095-architecture-checks.md) for scope.
+
 ## Evidence
 
 Use synthetic, neutral fixtures and an independent consumer package for public
