@@ -91,6 +91,10 @@ for the two-source example. Core-only builds keep the engine dependency unused.
 assets use relative paths, including beneath a repository subpath. See the
 [showcase guide](docs/workspace-showcase.md) for hosting and reproducible checks.
 
+For applications that keep the UI mounted across routes, the optional
+[navigation adapter](docs/browser-navigation.md) handles Back, Forward,
+draft guards and scroll restoration after asynchronous rendering.
+
 ## Verify
 
 Install Chrome or Chromium on Linux for the native browser checks. The

@@ -96,3 +96,8 @@ attribute updates; see [request 087](requests/087-optional-click-actions.md).
 
 Observed breakpoint attributes update outside ResizeObserver delivery; see
 [request 088](requests/088-observed-size-frame-updates.md).
+
+Optional history and deferred scroll restoration follow
+[request 094](requests/094-browser-navigation.md). The
+[navigation adapter](browser-navigation.md) leaves route admission and
+confirmation UI with the application.

@@ -1,6 +1,12 @@
 const std = @import("std");
 
-pub const Features = struct { browser: bool = false, math: bool = false, prepaint: bool = false, files: bool = false };
+pub const Features = struct {
+    browser: bool = false,
+    math: bool = false,
+    prepaint: bool = false,
+    files: bool = false,
+    navigation: bool = false,
+};
 
 pub const SiteFile = struct {
     path: []const u8,
@@ -76,6 +82,7 @@ fn appFiles(b: *std.Build, dependency: *std.Build.Dependency, app: App) []const 
         .{ app.features.math, "math-host.js" },
         .{ app.features.prepaint, "prepaint.js" },
         .{ app.features.files, "file-host.js" },
+        .{ app.features.navigation, "navigation.js" },
     }) |entry| {
         if (entry[0]) files.append(b.allocator, .{
             .path = "gui/" ++ entry[1],

@@ -36,6 +36,10 @@ The helper does not install project HTML/CSS, configure native math providers,
 choose application actions, or alter the artifact's native ABI/stack settings.
 It currently installs one application manifest per prefix.
 
+Select `.navigation = true` to install the [navigation adapter](browser-navigation.md).
+The application creates its own navigation owner after mounting. This feature
+leaves the startup manifest unchanged.
+
 Consumer HTML supplies the root, manifest URL and initial/error presentation:
 
 ```html

@@ -11,6 +11,7 @@ pub const browser_requests_tests = @import("browser/browser_requests_tests.zig")
 pub const file_host_tests = @import("browser/file_host_tests.zig");
 pub const startup_tests = @import("browser/startup_tests.zig");
 pub const math_tests = @import("browser/math_tests.zig");
+pub const navigation_tests = @import("browser/navigation_tests.zig");
 pub const dom_tests = @import("browser/dom_tests.zig");
 pub const worker_tests = @import("browser/worker_tests.zig");
 pub const workspace_tests = @import("browser/workspace_tests.zig");

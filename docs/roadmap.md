@@ -15,6 +15,10 @@ Observed breakpoint updates outside observer delivery are verified under
 
 ## Available capabilities
 
+- [x] Opt-in [browser navigation](browser-navigation.md) with traversal
+  guards and deferred position restoration under
+  [request 094](requests/094-browser-navigation.md).
+
 - [x] [Streaming static templates](requests/090-streaming-static-html.md),
   [versioned assets](requests/091-versioned-static-assets.md) and the
   [static site build API](static-sites.md).

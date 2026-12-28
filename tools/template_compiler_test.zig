@@ -475,6 +475,11 @@ test "template compiler: independent Zig package compiles and imports its own HT
             \\        .app = .{ .artifact = app, .features = .{ .files = true } },
             \\    });
             \\    b.installDirectory(.{ .source_dir = interactive, .install_dir = .prefix, .install_subdir = "interactive" });
+            \\    const routed = api.addStaticSite(b, .{
+            \\        .dependency = host, .pages = pages, .assets = assets,
+            \\        .app = .{ .artifact = app, .features = .{ .navigation = true } },
+            \\    });
+            \\    b.installDirectory(.{ .source_dir = routed, .install_dir = .prefix, .install_subdir = "routed" });
             \\    api.addWebApp(b, .{ .dependency = host, .artifact = app });
             \\}
         ;
@@ -546,7 +551,12 @@ test "template compiler: independent Zig package compiles and imports its own HT
     try out.access(io, "web/gui/startup.js", .{});
     try out.access(io, "web/counter.wasm", .{});
     try std.testing.expectError(error.FileNotFound, out.access(io, "web/gui/file-host.js", .{}));
-    inline for (.{ "plain", "interactive" }, 0..) |name, i| {
+    try std.testing.expectError(error.FileNotFound, out.access(io, "web/gui/navigation.js", .{}));
+    const default_manifest = try out.readFileAlloc(io, "web/app.json", alloc, .limited(4096));
+    defer alloc.free(default_manifest);
+    try std.testing.expectEqualStrings("{\"version\":1,\"wasm\":\"./counter.wasm\",\"browser\":false,\"math\":false}", default_manifest);
+    inline for (.{ .plain, .interactive, .routed }) |site| {
+        const name = @tagName(site);
         const page = try out.readFileAlloc(io, name ++ "/guide/index.html", alloc, .limited(256));
         defer alloc.free(page);
         const path = std.mem.cutPrefix(u8, page, "../assets/") orelse return error.MissingRevision;
@@ -557,17 +567,24 @@ test "template compiler: independent Zig package compiles and imports its own HT
         const folder = try assets.openDir(io, revision, .{});
         defer folder.close(io);
         try folder.access(io, "style.css", .{});
-        if (i == 0) {
+        if (site == .plain) {
             try std.testing.expectError(error.FileNotFound, folder.access(io, "gui", .{}));
             try std.testing.expectError(error.FileNotFound, folder.access(io, "app.json", .{}));
         } else {
             const manifest = try folder.readFileAlloc(io, "app.json", alloc, .limited(4096));
             defer alloc.free(manifest);
-            try std.testing.expectEqualStrings("{\"version\":2,\"wasm\":\"./counter.wasm\",\"browser\":false,\"math\":false,\"files\":true}", manifest);
             try folder.access(io, "counter.wasm", .{});
             try folder.access(io, "gui/auto-start.js", .{});
-            try folder.access(io, "gui/file-host.js", .{});
             try std.testing.expectError(error.FileNotFound, folder.access(io, "gui/math-host.js", .{}));
+            if (site == .interactive) {
+                try std.testing.expectEqualStrings("{\"version\":2,\"wasm\":\"./counter.wasm\",\"browser\":false,\"math\":false,\"files\":true}", manifest);
+                try folder.access(io, "gui/file-host.js", .{});
+                try std.testing.expectError(error.FileNotFound, folder.access(io, "gui/navigation.js", .{}));
+            } else {
+                try std.testing.expectEqualStrings(default_manifest, manifest);
+                try folder.access(io, "gui/navigation.js", .{});
+                try std.testing.expectError(error.FileNotFound, folder.access(io, "gui/file-host.js", .{}));
+            }
         }
     }
 }
