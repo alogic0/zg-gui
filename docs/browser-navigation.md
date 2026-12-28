@@ -72,8 +72,12 @@ document fallback for a destination the application has already approved.
   doing nothing. To retry, clear the guard and call `traverse(delta)`.
   It returns true when a nonzero signed 32-bit delta was submitted to
   `history.go`. The browser determines if there is a destination.
-- Guarding requires the browser's navigation indices or two tracked steps.
-  Untracked traversals without a known distance reach the router directly.
+- The adapter keeps the current navigation entry and reads its live index
+  during traversal. This includes native fragment entries in the distance
+  even when the browser drops old history and renumbers the remaining entries.
+  Without usable indices it falls back to the difference between two managed
+  steps, which cannot count untracked fragment changes. Traversals without a
+  known distance reach the router directly.
   Applications handle cross-document protection with `beforeunload`.
 
 ## Scroll and disposal

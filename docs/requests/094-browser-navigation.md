@@ -26,7 +26,9 @@ route classification, rendering, permission checks, dialogs and recovery.
   `shouldBlock()` returns true, go back to the edited entry before calling
   `onBlocked(delta)`. Cancelling needs no history write. After approval
   and clearing the guard, call `traverse(delta)` to retry the traversal.
-  Same-page anchor changes stay native.
+  Same-page anchor changes stay native. Recover the actual traversal
+  distance across anchor entries even after eviction of old history
+  renumbers live entries. Use tracked steps when indices are unavailable.
 - `savePosition()` records an offset before a document navigation.
   Call `settle()` after the target content is ready. Apply the saved
   position or initial fragment once on an animation frame. Ignore stale
@@ -41,7 +43,10 @@ route classification, rendering, permission checks, dialogs and recovery.
 Exercise real history in a synthetic browser journey. Check callback order,
 header identity and focus, delayed restoration, cancellation, retry, rapid
 changes, same-origin rejection, query replacement, fragments, failed writes
-and disposal. Check optional installation and unchanged default assets.
+and disposal. Include a full history with older entries removed and a
+guarded traversal spanning a native fragment. Verify restoration of the
+edited URL, one guard callback and a successful retry in each direction.
+Check optional installation and unchanged default assets.
 Record the asset size and whether the adapter changes Wasm memory or patch
 work. Keep consumer verification separate.
 
@@ -49,10 +54,13 @@ work. Keep consumer verification separate.
 
 `zig build test-all` covers the independent build fixture, real Back and
 Forward, cancelled and retried traversals, failed writes, focus, delayed
-content, interaction cancellation, reload and remount. Run the focused
+content, interaction cancellation, reload and remount. A Chromium test fills
+history before a guarded push, then checks a one-entry Back and two-entry
+traversals across a fragment and a replaced query. Run the focused
 journeys with `zig build test-browser -Dbrowser-filter="browser navigation"`.
 
-The optional module is 6,820 bytes uncompressed. In a fresh counter build,
+The optional module is 7,190 bytes uncompressed and retains one live
+navigation entry while mounted. In a fresh counter build,
 enabling navigation added one file and preserved the other eight files
 byte for byte, including the startup manifest and Wasm. The adapter adds
 no Wasm allocation, changes to initial or peak Wasm memory requirements,

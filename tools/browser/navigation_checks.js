@@ -205,4 +205,42 @@ fresh.settle();
 await frame();
 assert.equal(scrollY, 1400);
 fresh.dispose();
+
+// Fill Chromium's session history. A push can report its index before
+// eviction of the oldest entry shifts every surviving index down by one.
+for (let i = 0; i < 52; i++) history.pushState({}, '', '/seed/' + i);
+await frame();
+history.replaceState({}, '', '/list');
+routes.length = blocked.length = 0;
+const full = createNavigation({
+    root,
+    onRoute: url => routes.push(url.pathname),
+    shouldBlock: () => edited,
+    onBlocked: delta => blocked.push([delta, location.pathname + location.search + location.hash]),
+});
+assert.equal(full.push('/editor'), true);
+await frame();
+edited = true;
+await travel(() => history.back(), 2);
+assert.deepEqual(blocked, [[-1, '/editor']]);
+assert.deepEqual(routes, ['/editor']);
+checkShell();
+
+// A native fragment adds a history entry without advancing the managed step.
+await travel(() => { location.hash = 'draft'; });
+assert.equal(full.replaceQuery('?rev=2'), true);
+await travel(() => history.go(-2), 2);
+assert.deepEqual(blocked.at(-1), [-2, '/editor?rev=2#draft']);
+edited = false;
+await travel(() => full.traverse(blocked.at(-1)[0]));
+assert.deepEqual(routes, ['/editor', '/list']);
+edited = true;
+await travel(() => history.go(2), 2);
+assert.deepEqual(blocked, [[-1, '/editor'], [-2, '/editor?rev=2#draft'], [2, '/list']]);
+edited = false;
+await travel(() => full.traverse(blocked.at(-1)[0]));
+assert.deepEqual(routes, ['/editor', '/list', '/editor']);
+assert.equal(location.search + location.hash, '?rev=2#draft');
+checkShell();
+full.dispose();
 return true;

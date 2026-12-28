@@ -27,11 +27,11 @@ export function createNavigation({ root, onRoute, shouldBlock, onBlocked }) {
   const originalRestoration = history.scrollRestoration;
   const positions = new Map();
   const path = () => location.pathname + location.search;
-  const index = () => win.navigation?.currentEntry?.index;
+  const entry = () => win.navigation?.currentEntry;
   const offset = () => Math.max(0, Math.round(win.scrollY));
   let routedPath = path();
   let routedStep = stepOf(history.state);
-  let routedIndex = index();
+  let routedEntry = entry();
   let retry = 0;
   let pending = { y: history.state?.zgNavigation?.y, hash: location.hash };
   let frame;
@@ -70,10 +70,16 @@ export function createNavigation({ root, onRoute, shouldBlock, onBlocked }) {
     cancelPosition();
     routedPath = path();
     routedStep = step;
-    routedIndex = index();
+    routedEntry = entry();
     pending = { y, hash: location.hash };
     win.scrollTo({ top: 0, behavior: 'instant' });
     onRoute(new win.URL(location.href));
+  }
+
+  function replaceState(state, url) {
+    history.replaceState(state, '', url);
+    // Replacing state also replaces the NavigationHistoryEntry object.
+    routedEntry = entry();
   }
 
   function writeHistory(next, data) {
@@ -86,7 +92,7 @@ export function createNavigation({ root, onRoute, shouldBlock, onBlocked }) {
     const y = offset();
     const restoration = history.scrollRestoration;
     try {
-      history.replaceState({ ...state, zgNavigation: { step, y } }, '');
+      replaceState({ ...state, zgNavigation: { step, y } });
     } catch { return false; }
     try {
       history.scrollRestoration = 'manual';
@@ -94,7 +100,7 @@ export function createNavigation({ root, onRoute, shouldBlock, onBlocked }) {
     } catch {
       // A clone error or browser write limit can reject the second write.
       history.scrollRestoration = restoration;
-      try { history.replaceState(state, ''); } catch { /* Browser denied rollback. */ }
+      try { replaceState(state); } catch { /* Browser denied rollback. */ }
       return false;
     }
     remember(step, y);
@@ -124,7 +130,7 @@ export function createNavigation({ root, onRoute, shouldBlock, onBlocked }) {
         (search && !search.startsWith('?')) || search.includes('#')) return false;
     const next = new win.URL(location.href);
     next.search = search;
-    try { history.replaceState(history.state, '', next.href); } catch { return false; }
+    try { replaceState(history.state, next.href); } catch { return false; }
     routedPath = path();
     return true;
   }
@@ -136,10 +142,10 @@ export function createNavigation({ root, onRoute, shouldBlock, onBlocked }) {
   }
 
   function onPop(event) {
-    const current = index();
+    const current = entry();
     const step = stepOf(event.state);
     if (path() === routedPath) {
-      routedIndex = current;
+      routedEntry = current;
       if (step !== undefined) routedStep = step;
       if (retry) {
         const delta = retry;
@@ -151,8 +157,11 @@ export function createNavigation({ root, onRoute, shouldBlock, onBlocked }) {
     // Back/Forward already moved the URL. Return to the editor before
     // asking for confirmation, without truncating the forward history.
     if (routedStep !== undefined && shouldBlock?.()) {
-      const delta = Number.isInteger(current) && Number.isInteger(routedIndex)
-        ? current - routedIndex : step - routedStep;
+      // Evicting old history can renumber entries after pushState returns.
+      // Read both indices now. A discarded entry has index -1.
+      const from = routedEntry?.index, to = current?.index;
+      const delta = Number.isInteger(from) && from >= 0 && Number.isInteger(to) && to >= 0
+        ? to - from : step - routedStep;
       if (traverse(-delta)) {
         retry = delta;
         return;
@@ -168,6 +177,7 @@ export function createNavigation({ root, onRoute, shouldBlock, onBlocked }) {
     controller.abort();
     cancelPosition();
     positions.clear();
+    routedEntry = undefined;
     owners.delete(win);
     history.scrollRestoration = originalRestoration;
   }
