@@ -28,6 +28,7 @@
       {"name": "browser", "root": "src/browser.zig"},
       {"name": "browser-keyboard", "root": "src/browser_keyboard.zig"},
       {"name": "browser-dialog", "root": "src/browser_dialog.zig"},
+      {"name": "browser-optimistic", "root": "src/browser_optimistic.zig"},
       {"name": "browser-breakpoints", "root": "src/browser_breakpoints.zig"},
       {"name": "browser-dispatch", "root": "src/browser_dispatch.zig"},
       {"name": "charts", "root": "src/charts.zig"},

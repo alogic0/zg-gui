@@ -110,3 +110,7 @@ export fn observedSize(length: u32, width: f64) u32 {
     @memmove(text_bytes[0..label.len], label);
     return @intCast(label.len);
 }
+
+export fn optimistic(event: u32, pending: u32, flags: u32) u32 {
+    return @backingInt(gui.browser.Optimistic.fromWire(.{ .event = event, .pending = pending, .flags = flags }));
+}

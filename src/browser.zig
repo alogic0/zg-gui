@@ -5,8 +5,10 @@ pub const Keyboard = @import("browser_keyboard.zig").Keyboard;
 pub const Dialog = @import("browser_dialog.zig").Dialog;
 pub const Dispatch = @import("browser_dispatch.zig").Dispatch;
 pub const Breakpoints = @import("browser_breakpoints.zig").Breakpoints;
+pub const Optimistic = @import("browser_optimistic.zig").Optimistic;
 test {
     _ = Keyboard;
+    _ = Optimistic;
     _ = Breakpoints;
     _ = Dispatch;
     _ = Dialog;

@@ -339,53 +339,64 @@ export function createDomHost({ root, onStructure = () => {}, onPatch = () => {}
 
   const optimisticBuffer = new Map();
 
+  const owned = target => !disposed && target?.isConnected && root.contains(target) && target !== root;
+  const assign = (el, name, value) => value === null ? el.removeAttribute(name) : el.setAttribute(name, value);
+
+  function clearOptimistic() {
+    for (const { target } of optimisticBuffer.values())
+      if (target.dataset.optimisticState === 'pending') delete target.dataset.optimisticState;
+    optimisticBuffer.clear();
+  }
+
   function applyOptimistic(target, { actionId, updates = {} } = {}) {
-    if (!(target instanceof window.HTMLElement)) throw new Error('Target must be an HTMLElement');
-    if (!actionId) throw new Error('actionId is required for optimistic updates');
-    const attrs = [];
-    for (let i = 0; i < target.attributes.length; i++) {
-      const a = target.attributes[i];
-      attrs.push({ name: a.name, value: a.value });
-    }
-    optimisticBuffer.set(actionId, {
-      target,
-      textContent: target.textContent,
-      className: target.className,
-      attributes: attrs,
-    });
-    target.setAttribute('data-optimistic-state', 'pending');
-    if (updates.textContent !== undefined) target.textContent = updates.textContent;
-    if (updates.className !== undefined) target.className = updates.className;
-    if (updates.attributes) {
-      for (const [k, v] of Object.entries(updates.attributes)) {
-        if (v === null) target.removeAttribute(k);
-        else target.setAttribute(k, v);
-      }
-    }
+    if (!(target instanceof window.HTMLElement) ||
+        !(typeof actionId === 'string' && actionId.length || Number.isSafeInteger(actionId) && actionId > 0))
+      throw new TypeError('Invalid optimistic target or ID');
+    const { textContent, className, attributes = {} } = updates;
+    if (typeof updates !== 'object' || Array.isArray(updates) || Object.keys(updates).some(k => !['className','textContent','attributes'].includes(k)) ||
+        (textContent !== undefined && (typeof textContent !== 'string' || target.matches('script,style,textarea,input,select,template'))) ||
+        (className !== undefined && typeof className !== 'string') ||
+        !attributes || typeof attributes !== 'object' || Array.isArray(attributes))
+      throw new TypeError('Invalid optimistic fields');
+    const fields = Object.entries(attributes);
+    for (const [key, value] of fields)
+      if (!/^(?:aria-[a-z]+(?:-[a-z]+)*|title|data-active)$/.test(key) || !(value === null || typeof value === 'string'))
+        throw new TypeError('Invalid optimistic attribute');
+    if (className !== undefined) fields.push(['class', className]);
+    const overlap = [...optimisticBuffer.values()].some(p => p.target.contains(target) || target.contains(p.target));
+    const flags = +owned(target) | optimisticBuffer.has(actionId) << 1 | overlap << 2 |
+      (textContent !== undefined && target.childElementCount > 0) << 3;
+    if (api.optimistic(0, optimisticBuffer.size, flags) !== 1) throw new Error('Optimistic update rejected');
+
+    // Retain only the values we own. Rewriting a container's text loses drafts.
+    const saved = fields.map(([key, value]) => [key, value, target.getAttribute(key)]);
+    const before = textContent === undefined ? undefined : target.textContent;
+    optimisticBuffer.set(actionId, { target, saved, before, textContent });
+    target.dataset.optimisticState = 'pending';
+    if (textContent !== undefined) target.textContent = textContent;
+    for (const [key, value] of fields) assign(target, key, value);
   }
 
-  function confirmOptimistic(actionId) {
+  function completeOptimistic(actionId, event) {
     const entry = optimisticBuffer.get(actionId);
     if (!entry) return false;
-    entry.target.setAttribute('data-optimistic-state', 'confirmed');
-    optimisticBuffer.delete(actionId);
-    return true;
-  }
-
-  function rollbackOptimistic(actionId) {
-    const entry = optimisticBuffer.get(actionId);
-    if (!entry) return false;
-    const { target, textContent, className, attributes } = entry;
-    while (target.attributes.length > 0) {
-      target.removeAttribute(target.attributes[0].name);
+    const { target, saved, before, textContent } = entry;
+    const pending = target.dataset.optimisticState === 'pending';
+    const current = pending && saved.every(([key, value]) => target.getAttribute(key) === value) &&
+      (textContent === undefined || !target.childElementCount && target.textContent === textContent);
+    const command = api.optimistic(event, optimisticBuffer.size, +owned(target) | 2 | current << 4);
+    if (command === 4) {
+      optimisticBuffer.delete(actionId);
+      if (owned(target) && pending) delete target.dataset.optimisticState;
+      return false;
     }
-    for (const attr of attributes) {
-      target.setAttribute(attr.name, attr.value);
-    }
-    target.className = className;
-    target.textContent = textContent;
-    target.setAttribute('data-optimistic-state', 'reverted');
+    if (command !== event + 1) throw new Error('Invalid optimistic result');
     optimisticBuffer.delete(actionId);
+    if (command === 3) {
+      for (const [key, , old] of saved) assign(target, key, old);
+      if (before !== undefined) target.textContent = before;
+    }
+    target.dataset.optimisticState = command === 3 ? 'reverted' : 'confirmed';
     return true;
   }
 
@@ -484,6 +495,7 @@ export function createDomHost({ root, onStructure = () => {}, onPatch = () => {}
   root.addEventListener('focusin', handleFocusIn, { capture: true });
 
   function hydrate(html) {
+    clearOptimistic();
     const hasExistingNodes = root.firstElementChild && root.querySelector('[data-node-id]');
     if (!hasExistingNodes) {
       return initialize(html);
@@ -520,6 +532,7 @@ export function createDomHost({ root, onStructure = () => {}, onPatch = () => {}
     if (shouldHydrate) {
       return hydrate(html);
     }
+    clearOptimistic();
     root.innerHTML = toText(html);
     nodes.rebuild();
     applySelectValues(root);
@@ -915,7 +928,7 @@ export function createDomHost({ root, onStructure = () => {}, onPatch = () => {}
     }
     flipFirst.clear();
     layoutElements.clear();
-    optimisticBuffer.clear();
+    clearOptimistic();
     for (const [node] of exiting) abortExit(node);
     nodes.dispose();
   }
@@ -926,8 +939,8 @@ export function createDomHost({ root, onStructure = () => {}, onPatch = () => {}
     applyPatchStream,
     dispose,
     applyOptimistic,
-    confirmOptimistic,
-    rollbackOptimistic,
+    confirmOptimistic: id => completeOptimistic(id, 1),
+    rollbackOptimistic: id => completeOptimistic(id, 2),
     animateLayout: playFlipTransitions,
   });
 }
