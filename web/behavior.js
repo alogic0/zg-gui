@@ -6,7 +6,7 @@ async function loadBehavior() {
   const response = await fetch(url, { redirect: 'error' });
   if (!response.ok) throw new Error('Browser behavior Wasm failed: ' + response.status);
   const { instance: { exports: api } } = await WebAssembly.instantiate(await response.arrayBuffer());
-  for (const name of ['matches', 'rove', 'dialog', 'formState', 'windowSlice', 'hydration', 'navigationPop', 'navigationDelta', 'navigationScroll', 'navigationTraverse', 'lifecycle', 'optimistic', 'observedSize', 'routeEvent'])
+  for (const name of ['matches', 'rove', 'dialog', 'formState', 'windowSlice', 'dateTime', 'hydration', 'navigationPop', 'navigationDelta', 'navigationScroll', 'navigationTraverse', 'lifecycle', 'optimistic', 'observedSize', 'routeEvent'])
     if (typeof api[name] !== 'function') throw new Error('Missing behavior export: ' + name);
   const key = new Uint8Array(api.memory.buffer, api.keyBuffer(), api.keyCapacity());
   const text = new Uint8Array(api.memory.buffer, api.textBuffer(), api.textCapacity());

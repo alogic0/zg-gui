@@ -1,29 +1,34 @@
-// Environment formatting only. Zig owns canonical instants and validation.
+import { behavior } from './behavior.js';
+
+const encoder = new TextEncoder();
+const decoder = new TextDecoder('utf-8', { fatal: true });
+const modes = { field: 0, instant: 1, label: 2, datedLabel: 3 };
+
+// Date supplies the browser's local fields for this particular instant.
+// Zig checks the original input against the observations before formatting.
+function project(mode, value) {
+  if (behavior.error) throw behavior.error;
+  const { api, text } = behavior;
+  const raw = String(value || '');
+  const { read, written } = encoder.encodeInto(raw, text);
+  const date = new Date(read === raw.length ? raw : NaN);
+  const size = api.dateTime(mode, written, date.getFullYear(), date.getMonth() + 1,
+    date.getDate(), date.getHours(), date.getMinutes(), date.getSeconds(),
+    date.getMilliseconds(), date.getTimezoneOffset());
+  if (!Number.isInteger(size) || size < -1 || size > text.length) throw new Error('Invalid date result');
+  return size === -1 ? value : decoder.decode(text.subarray(0, size));
+}
+
 export function localDatetime(value) {
-  if (!value) return '';
-  const date = new Date(value);
-  if (!Number.isFinite(date.getTime())) return '';
-  const local = new Date(date.getTime() - date.getTimezoneOffset() * 60000);
-  return local.toISOString().slice(0, -1);
+  return project(modes.field, value);
 }
 export function instantFromLocal(value) {
-  if (!value) return '';
-  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,3})?)?$/.test(value)) return 'invalid-local-time';
-  const date = new Date(value);
-  if (!Number.isFinite(date.getTime())) return 'invalid-local-time';
-  // Refuse nonexistent wall times instead of silently moving them across a gap.
-  const canonical = value.length === 16 ? `${value}:00.000` : value.includes('.') ? value.padEnd(23, '0') : `${value}.000`;
-  if (localDatetime(date.toISOString()) !== canonical) return 'invalid-local-time';
-  return date.toISOString();
+  return project(modes.instant, value);
 }
 export function localTimeLabel(value, { format = 'instant-local' } = {}) {
-  if (!['instant-local', 'instant-local-date'].includes(format)) return value;
-  const date = new Date(value);
-  if (!value || !Number.isFinite(date.getTime())) return format === 'instant-local-date' ? 'n/a' : value;
-  const two = number => String(number).padStart(2, '0');
-  const day = `${two(date.getMonth() + 1)}/${two(date.getDate())}`;
-  const year = format === 'instant-local-date' ? `/${date.getFullYear()}` : '';
-  return `${day}${year}, ${two(date.getHours() % 12 || 12)}:${two(date.getMinutes())} ${date.getHours() >= 12 ? 'PM' : 'AM'}`;
+  if (format === 'instant-local') return project(modes.label, value);
+  if (format === 'instant-local-date') return project(modes.datedLabel, value);
+  return value;
 }
 export function declaredInputValue(input) {
   if (input.tagName === 'SELECT' && input.multiple) {

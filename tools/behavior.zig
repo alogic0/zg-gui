@@ -137,3 +137,22 @@ export fn navigationTraverse(delta: f64) bool {
 export fn hydration(event: u32, mode: u32, pending: u32, flags: u32) i32 {
     return gui.browser.Hydration.fromWire(.{ .event = event, .mode = mode, .pending = pending, .flags = flags });
 }
+
+export fn dateTime(mode: u32, length: u32, year: i32, month: i32, day: i32, hour: i32, minute: i32, second: i32, millisecond: i32, offset: i32) i32 {
+    const DT = gui.browser.DateTime;
+    if (length > text_bytes.len) return -2;
+    return DT.render(.{
+        .mode = std.enums.fromInt(DT.Mode, mode) orelse return -2,
+        .value = text_bytes[0..length],
+        .local = .{
+            .year = year,
+            .month = month,
+            .day = day,
+            .hour = hour,
+            .minute = minute,
+            .second = second,
+            .millisecond = millisecond,
+        },
+        .offset_minutes = offset,
+    }, &text_bytes) catch -2;
+}
