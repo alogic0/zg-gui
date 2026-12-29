@@ -64,6 +64,7 @@ export function createDomHost({ root, onStructure = () => {}, onPatch = () => {}
   let patchTextFocus = null;
   const nodes = createNodeRegistry({ root });
   const patchNode = nodes.get;
+  let disposed = false;
 
   // Attribute names Zig is allowed to set through the A/R operations. Names
   // are Zig literals, so this is defense in depth: an unexpected name fails
@@ -514,7 +515,7 @@ export function createDomHost({ root, onStructure = () => {}, onPatch = () => {}
       if (activeInRoot && activeIsText && draftValue !== null && active.value !== draftValue) {
         active.value = draftValue;
       }
-      onPatch(root);
+      onPatch(root, applyPresentation);
     } catch (err) {
       initialize(html);
       throw err;
@@ -537,7 +538,7 @@ export function createDomHost({ root, onStructure = () => {}, onPatch = () => {}
     layoutElements.clear();
     registerLayoutElements(root);
     onStructure(root);
-    onPatch(root);
+    onPatch(root, applyPresentation);
   }
 
   const exiting = new Map(); // target -> { id, transitionName, parent, timeoutId, onEnd }
@@ -603,6 +604,32 @@ export function createDomHost({ root, onStructure = () => {}, onPatch = () => {}
       timeoutId,
       onEnd,
     });
+  }
+
+  // A secondary projection can publish status and visibility after a commit.
+  // Validate the whole batch before writing, without entering onPatch again.
+  function applyPresentation(stream) {
+    if (disposed || typeof stream !== 'string') throw new Error('Invalid presentation stream');
+    const writes = [];
+    for (const line of stream.split('\n')) {
+      if (!line) continue;
+      const fields = line.split('\t');
+      const [op, id, name, value] = fields;
+      const target = patchNode(id);
+      if (op === 'T' && fields.length === 3 && !target.childElementCount && target.matches('p,span,div,small,strong,em')) {
+        const label = JSON.parse(name);
+        if (typeof label !== 'string') throw new Error('Invalid presentation text');
+        writes.push(() => { if (target.textContent !== label) target.textContent = label; });
+        continue;
+      }
+      const allowed = name === 'hidden' ? !target.matches(trapSelector) : /^aria-[a-z]+(?:-[a-z]+)*$/.test(name);
+      if (!allowed) throw new Error('Invalid presentation attribute');
+      if (op === 'A' && fields.length === 4 && (name !== 'hidden' || value === ''))
+        writes.push(() => target.setAttribute(name, value));
+      else if (op === 'R' && fields.length === 3) writes.push(() => target.removeAttribute(name));
+      else throw new Error('Invalid presentation patch');
+    }
+    for (const write of writes) write();
   }
 
   function applyPatchStream(stream) {
@@ -870,10 +897,11 @@ export function createDomHost({ root, onStructure = () => {}, onPatch = () => {}
     }
     patchTextFocus = null;
     playFlipTransitions();
-    onPatch(root);
+    onPatch(root, applyPresentation);
   }
 
   function dispose() {
+    disposed = true;
     for (const name of ['input', 'change', 'blur']) root.removeEventListener(name, handleControl, { capture: true });
     root.removeEventListener('reset', handleReset, { capture: true });
     resets.clear();

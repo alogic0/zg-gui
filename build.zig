@@ -437,6 +437,7 @@ pub fn build(b: *std.Build) void {
     b.installFile("examples/controls.gui.html", "web/source/controls.gui.html");
     b.installFile("examples/panels.gui.html", "web/source/panels.gui.html");
     b.installFile("examples/workspace.zig", "web/source/workspace.zig");
+    b.installFile("examples/workspace_feedback.zig", "web/source/workspace_feedback.zig");
     b.installFile("examples/inspector.zig", "web/source/inspector.zig");
     b.installFile("examples/inspector_view.zig", "web/source/inspector_view.zig");
     b.installFile("examples/inspector.gui.html", "web/source/inspector.gui.html");

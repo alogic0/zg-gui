@@ -397,9 +397,7 @@ pub const Controller = struct {
         const targets: ?[]const u32 = if (refresh) nodes[0..candidate.report.preview.commands().len] else null;
         try std.json.Stringify.value(.{
             .open = view.open,
-            .how = candidate.panel.how,
             .step = view.step,
-            .status = candidate.panel.status,
             .effect = change.effect,
             .value = change.value,
             .targets = targets,

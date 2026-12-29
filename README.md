@@ -98,6 +98,7 @@ for the two-source example. Core-only builds keep the engine dependency unused.
 | --- | --- |
 | [site.zig](examples/site.zig) | Static navigation for all example pages |
 | [workspace.zig](examples/workspace.zig) | State, validation, row and focus decisions, session format and feedback |
+| [workspace_feedback.zig](examples/workspace_feedback.zig) | Independent updates for the walkthrough and save status |
 | [inspector.zig](examples/inspector.zig) | Walkthrough state, controls and bounded command summaries without input values |
 | [inspector.gui.html](examples/inspector.gui.html) | Compiled panel and command buttons keyed by position |
 | [inspector_view.zig](examples/inspector_view.zig) | Typed panel view and independent projection snapshot |
@@ -113,8 +114,12 @@ for the two-source example. Core-only builds keep the engine dependency unused.
 assets use relative paths, including beneath a repository subpath. See the
 [showcase guide](docs/workspace-showcase.md) for hosting and reproducible checks.
 
-Use [`gui.browser.Edit.decide`](docs/browser-requests.md#editing-a-browser-control)
-to test keyboard and edit behavior in native Zig without a browser.
+Test [keyboard shortcuts and dialog focus](docs/browser-keyboard.md),
+[form and editing decisions](docs/browser-requests.md) and
+[virtual scrolling](docs/window.md) in native Zig. The DOM host runs
+these shared decisions from `behavior.wasm`. Both build helpers package
+it automatically. If you copy assets manually, keep it beside `dom.js`
+and update them together. See the [integration guide](docs/integration.md).
 
 For applications that keep the UI mounted across routes, the optional
 [navigation adapter](docs/browser-navigation.md) handles Back, Forward,

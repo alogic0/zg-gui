@@ -1339,6 +1339,40 @@ test "browser dom: hydration and native resets preserve form ownership, values a
     );
 }
 
+test "browser dom: presentation validates the complete batch and never notifies itself" {
+    var guard = try Harness.getSession(std.testing.allocator, std.testing.io);
+    defer guard.deinit();
+    try guard.goto("/dom.js");
+    try guard.evalCheck(
+        \\const { createDomHost } = await import('/dom.js');
+        \\const root = document.createElement('main'); document.body.append(root);
+        \\let present, count = 0;
+        \\const host = createDomHost({ root, onPatch(node, apply) { ++count; present = apply; } });
+        \\host.initialize('<section data-node-id="1" hidden><p data-node-id="2"></p></section><input data-node-id="3">');
+        \\const section = root.firstElementChild, field = root.lastElementChild;
+        \\field.focus();
+        \\present('R\t1\thidden\nA\t1\taria-expanded\ttrue\nT\t2\t"Ready <&> 🧭"\n');
+        \\assert.equal(section.hidden, false);
+        \\assert.equal(section.ariaExpanded, 'true');
+        \\assert.equal(section.textContent, 'Ready <&> 🧭');
+        \\for (const invalid of ['A\t2\tonclick\trun()', 'F\t2', 'T\t2\tfalse', 'T\t2\t{', 'D\t2',
+        \\                       'T\t1\t"lost"', 'T\t3\t"lost"', 'A\t1\thidden\tfalse', 'R\t8\thidden']) {
+        \\  let rejected = false;
+        \\  try { present('A\t1\thidden\t\n' + invalid); } catch { rejected = true; }
+        \\  assert.ok(rejected, invalid);
+        \\  assert.equal(section.hidden, false);
+        \\}
+        \\assert.equal(field, document.activeElement);
+        \\assert.equal(count, 1);
+        \\host.dispose();
+        \\let stale = false;
+        \\try { present('A\t1\thidden\t\n'); } catch { stale = true; }
+        \\assert.ok(stale);
+        \\assert.equal(section.hidden, false);
+        \\root.remove();
+    );
+}
+
 test "browser dom: viewport slicing includes partially visible rows and keeps independent results" {
     var guard = try Harness.getSession(std.testing.allocator, std.testing.io);
     defer guard.deinit();

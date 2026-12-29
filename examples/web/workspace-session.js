@@ -51,15 +51,25 @@ export async function loadWorkspace({ root, url, createPatchListener }) {
     patching = true;
     return length;
   };
-  const inspect = createPatchListener?.(wasm);
+  let present;
+  function refresh() {
+    try {
+      const size = wasm.renderFeedback();
+      if (size !== 0) present(readText(wasm, wasm.getFeedbackBuffer(), size, wasm.getFeedbackCapacity()));
+    } catch {
+      // Republish the leaves on the next event without repeating a task or save.
+      wasm.invalidateFeedback();
+    }
+  }
+  const inspect = createPatchListener?.(wasm, refresh);
   const app = mount({
     root, wasm: { ...wasm, dispatch: mutate('dispatch'), setInput: mutate('setInput') },
-    onPatch(node) {
+    onPatch(node, applyPresentation) {
       patching = false;
-      const status = root.querySelector('[data-save-status]');
-      const message = read(wasm.sessionFeedback(Number(save())));
-      if (status && status.textContent !== message) status.textContent = message;
+      present = applyPresentation;
+      wasm.sessionFeedback(Number(save()));
       inspect?.(node);
+      refresh();
     },
   });
   // The row adapter uses these exports. The public demo handle omits them.

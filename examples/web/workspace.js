@@ -108,7 +108,7 @@ function connectRows(app, signal) {
 try {
   const app = await loadWorkspace({
     root, url: document.querySelector('[data-workspace-wasm]').dataset.workspaceWasm,
-    createPatchListener: wasm => connectInspector({ root, wasm, signal: navigation.signal }),
+    createPatchListener: (wasm, refresh) => connectInspector({ root, wasm, refresh, signal: navigation.signal }),
   });
   connectRows(app, navigation.signal);
   window.workspace = Object.freeze({ ...app, dispose() {

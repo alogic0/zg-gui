@@ -13,7 +13,7 @@ function describe(el) {
   return el.localName;
 }
 
-export function connectInspector({ root, wasm, signal }) {
+export function connectInspector({ root, wasm, signal, refresh }) {
   const host = document.querySelector('#inspector-host');
   if (!host) return;
   const dom = createDomHost({ root: host });
@@ -44,8 +44,8 @@ export function connectInspector({ root, wasm, signal }) {
       const size = wasm.inspectEvent(length, Number(button?.dataset.position ?? 0));
       const view = readView(wasm, address, size, capacity);
       if (view === null && event.startsWith('key.')) return;
-      const { open, how, step, status, effect, value, targets } = view;
-      if (typeof open !== 'boolean' || typeof how !== 'boolean' || typeof status !== 'string' || status.length > 180 ||
+      const { open, step, effect, value, targets } = view;
+      if (typeof open !== 'boolean' ||
           ![null, 'edit', 'move', 'filter'].includes(step) || !uint(value) || value >= 10000 ||
           (event === 'patch' && effect !== 'none') ||
           !['none', 'heading', 'select', 'edit', 'up', 'down', 'filter', 'guide', 'highlight', 'hidden'].includes(effect) ||
@@ -68,14 +68,8 @@ export function connectInspector({ root, wasm, signal }) {
       if (targets?.length) for (const item of host.querySelectorAll('[data-op]:enabled'))
         lookup(item.dataset.target)?.setAttribute('data-inspected', '');
 
-      // The workspace toolbar, guide and focused row belong to the other root.
-      toggle().ariaExpanded = open;
-      root.querySelector('[data-how-toggle]').ariaExpanded = how;
-      root.querySelector('#how').hidden = !how;
-      const message = root.querySelector('[data-guide-status]');
-      if (message.textContent !== status) message.textContent = status;
-      for (const action of root.querySelectorAll('[data-guide]'))
-        action.ariaCurrent = action.dataset.guide === step ? 'step' : null;
+      // Passive events publish feedback once at the end of the task patch.
+      if (event !== 'patch') refresh?.();
       const row = root.querySelector('tr[data-task="' + value + '"]');
       const field = row?.querySelector('.task-title');
       switch (effect) {
@@ -101,7 +95,7 @@ export function connectInspector({ root, wasm, signal }) {
       clear();
       try {
         initialize(wasm.unavailableInspector());
-        toggle().ariaExpanded = !panel().hidden;
+        if (event !== 'patch') refresh?.();
       } catch { host.hidden = true; }
     }
   }

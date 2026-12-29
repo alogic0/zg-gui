@@ -187,3 +187,20 @@ Optional [MathML surfaces](math.md) use an explicit provider build helper and a
 completed-projection `onPatch(root)` hook. Core consumers need neither the math
 provider nor the optional browser module. See [SVG filters](svg-filters.md) for
 local retained effects.
+
+## Secondary status updates
+
+The optional second argument of `onPatch(root, applyPresentation)` is a
+function bound to that DOM host until disposal. Use it for an independent
+Zig projection of status labels or accessibility attributes after a render.
+Call it with a string produced by the normal patch writer. The host checks
+the whole batch against its live node registry before writing. It accepts
+plain text (`T`) on leaf `p`, `span`, `div`, `small`, `strong` and `em` elements,
+and attribute changes (`A` or `R`) for `aria-*` or an empty `hidden` attribute.
+Visibility changes on focus traps are excluded.
+
+Keep these bindings separate from the main projection. This operation skips
+layout animations and patch callbacks. It throws on rejection, so catch the
+error in the adapter and invalidate the secondary snapshot. Also invalidate
+it when the main render replaces its nodes. See the
+[workspace example](../examples/workspace_feedback.zig).

@@ -723,6 +723,95 @@ test "browser workspace: walkthrough opens in place and uses real patch-producin
     );
 }
 
+test "browser workspace: guide-only updates preserve the last task patch and save exactly once per move" {
+    var guard = try Harness.getSession(std.testing.allocator, std.testing.io);
+    defer guard.deinit();
+    try openWorkspace(&guard);
+    try guard.evalCheck(
+        \\window.workspace.dispose();
+        \\const { loadWorkspace } = await import('/web/workspace-session.js');
+        \\const { connectInspector } = await import('/web/workspace-inspector.js');
+        \\const root = document.querySelector('#app');
+        \\const controller = new AbortController();
+        \\const app = await loadWorkspace({
+        \\  root, url: document.querySelector('[data-workspace-wasm]').dataset.workspaceWasm,
+        \\  createPatchListener: (wasm, refresh) => connectInspector({ root, wasm, refresh, signal: controller.signal }),
+        \\});
+        \\const original = Storage.prototype.setItem;
+        \\let writes = 0;
+        \\Storage.prototype.setItem = function(key, value) {
+        \\  if (this === sessionStorage) writes++;
+        \\  return original.call(this, key, value);
+        \\};
+        \\try {
+        \\  const { wasm } = app;
+        \\  const render = () => new TextDecoder().decode(new Uint8Array(wasm.memory.buffer, wasm.getRenderBuffer(), wasm.getRenderLength()));
+        \\  const guide = root.querySelector('#how'), how = root.querySelector('[data-how-toggle]');
+        \\  const inspector = root.querySelector('[data-inspector-toggle]'), panel = document.querySelector('#dom-inspector');
+        \\  const status = guide.querySelector('[data-guide-status]'), initial = status.textContent;
+        \\  const row = root.querySelector('tr[data-task="8"]'), title = row.querySelector('.task-title');
+        \\  const current = step => {
+        \\    const selected = scope => [...scope.querySelectorAll('[aria-current="step"]')].map(el => el.dataset.guide || el.dataset.step);
+        \\    assert.deepEqual(selected(guide), step ? [step] : []);
+        \\    assert.deepEqual(selected(panel), step ? [step] : []);
+        \\  };
+        \\  how.click();
+        \\  assert.ok(!guide.hidden && panel.hidden);
+        \\  assert.equal(inspector.ariaExpanded, 'false');
+        \\  assert.equal(writes, 0);
+        \\  guide.querySelector('[data-guide=move]').click();
+        \\  assert.ok(panel.checkVisibility());
+        \\  assert.equal(inspector.ariaExpanded, 'true');
+        \\  current('move');
+        \\  assert.match(status.textContent, /Move command/);
+        \\  assert.equal(writes, 1);
+        \\  const patch = render();
+        \\  assert.match(patch, /^M\t/m);
+        \\  const summary = panel.querySelector('[data-inspector-summary]').textContent;
+        \\  // Programmatic clicks preserve the active editor and avoid a blur save.
+        \\  panel.querySelector('[data-step=edit]').click();
+        \\  current('edit');
+        \\  assert.match(status.textContent, /press Enter/);
+        \\  const focused = document.activeElement;
+        \\  assert.equal(focused, root.querySelector('tr[data-selected=true] .task-title'));
+        \\  how.click();
+        \\  current(null);
+        \\  assert.ok(guide.hidden && !panel.hidden);
+        \\  assert.equal(status.textContent, initial);
+        \\  assert.equal(how.ariaExpanded, 'false');
+        \\  assert.equal(panel.querySelector('[data-inspector-summary]').textContent, summary);
+        \\  panel.querySelector('[data-inspector-close]').click();
+        \\  assert.ok(panel.hidden);
+        \\  assert.equal(inspector.ariaExpanded, 'false');
+        \\  await Promise.resolve();
+        \\  assert.equal(writes, 1);
+        \\  assert.equal(wasm.getRenderMode(), 1);
+        \\  assert.equal(render(), patch);
+        \\  assert.equal(document.activeElement, focused);
+        \\  assert.equal(root.querySelector('tr[data-task="8"]'), row);
+        \\  assert.equal(row.querySelector('.task-title'), title);
+        \\  assert.match(root.querySelector('[data-save-status]').textContent, /Saved in this tab/);
+        \\  // A missing target rejects the batch before either guide binding
+        \\  // changes. The next panel event republishes both without a save.
+        \\  const id = guide.dataset.nodeId;
+        \\  delete guide.dataset.nodeId;
+        \\  how.click();
+        \\  assert.ok(guide.hidden);
+        \\  assert.equal(how.ariaExpanded, 'false');
+        \\  guide.dataset.nodeId = id;
+        \\  inspector.click();
+        \\  assert.ok(!guide.hidden && !panel.hidden);
+        \\  assert.equal(how.ariaExpanded, 'true');
+        \\  assert.equal(writes, 1);
+        \\  assert.equal(render(), patch);
+        \\} finally {
+        \\  Storage.prototype.setItem = original;
+        \\  controller.abort();
+        \\  app.dispose();
+        \\}
+    );
+}
+
 test "browser workspace: inspect real elements before editing and run workspace shortcuts" {
     var guard = try Harness.getSession(std.testing.allocator, std.testing.io);
     defer guard.deinit();

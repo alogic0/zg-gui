@@ -48,30 +48,30 @@
           </div>
         </div>
         <div class="workspace-tools">
-          <button type="button" class="button secondary inspector-toggle" data-inspector-toggle="true" data-inspect="toggle" aria-expanded="false" aria-controls="dom-inspector">
+          <button type="button" class="button secondary inspector-toggle" :ref="inspector_toggle" data-inspector-toggle="true" data-inspect="toggle" aria-expanded="false" aria-controls="dom-inspector">
             <span aria-hidden="true">&lt;/&gt;</span> DOM inspector
           </button>
-          <button type="button" class="button secondary" data-how-toggle="true" data-inspect="how" aria-expanded="false" aria-controls="how">How it works</button>
+          <button type="button" class="button secondary" :ref="guide_toggle" data-how-toggle="true" data-inspect="how" aria-expanded="false" aria-controls="how">How it works</button>
           <a class="button secondary" href="source.html">View source <span aria-hidden="true">↗</span></a>
         </div>
       </section>
-      <section id="how" class="how-panel panel" aria-labelledby="how-title" hidden>
+      <section id="how" class="how-panel panel" :ref="guide" aria-labelledby="how-title" hidden>
         <h2 id="how-title">Watch Zig update the page</h2>
         <div class="how-actions">
-          <button type="button" data-guide="edit" data-inspect="guide_edit">
+          <button type="button" :ref="guide_edit" data-guide="edit" data-inspect="guide_edit">
             <strong>1. Edit a name</strong>
             <span>Type a new name and press Enter. Look for Set value in the inspector.</span>
           </button>
-          <button type="button" data-guide="move" data-inspect="guide_move">
+          <button type="button" :ref="guide_move" data-guide="move" data-inspect="guide_move">
             <strong>2. Move a row</strong>
             <span>Follow the Move command. The same row keeps its notes and controls.</span>
           </button>
-          <button type="button" data-guide="filter" data-inspect="guide_filter">
+          <button type="button" :ref="guide_filter" data-guide="filter" data-inspect="guide_filter">
             <strong>3. Filter tasks</strong>
             <span>Watch rows disappear. Click again to bring them back with their data.</span>
           </button>
         </div>
-        <p role="status" data-guide-status="true">Each step uses your current tasks and opens the DOM inspector.</p>
+        <p role="status" :ref="guide_status" data-guide-status="true">Each step uses your current tasks and opens the DOM inspector.</p>
       </section>
       <section class="metrics" aria-label="Project overview">
         <template :component="metric" :view="$metric_progress" :ref="progress"></template>
@@ -198,7 +198,7 @@
             <span :text="$row_count"></span>
             <p class="save-hint">
               <span class="live-dot"></span>
-              <span data-save-status role="status">Saving workspace…</span>
+              <span :ref="save_status" data-save-status role="status">Saving workspace…</span>
             </p>
           </div>
         </section>

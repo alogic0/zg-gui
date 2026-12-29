@@ -78,6 +78,13 @@ reports structural information, runs the requested browser actions and
 highlights targets. It never reads task text for labels. Pausing the panel
 freezes the report while the workspace continues saving edits.
 
+The [feedback projection](../examples/workspace_feedback.zig) owns eight
+bindings in the workspace root. They cover the two toolbar buttons, guide
+visibility, three step markers and two status labels. After a task change,
+the browser reports the storage outcome and any inspector observations.
+Zig projects just the changed bindings. Guide-only changes can use the
+same projection without triggering a save or replacing the task patch.
+
 ### Private inspector hooks
 
 1. `initInspector()` writes the panel's initial HTML. Read the returned
@@ -87,7 +94,7 @@ freezes the report while the workspace continues saving edits.
    `inspectEvent(length, position)` stages a transition and returns the byte
    length of a JSON request in that same exchange. Use zero for events
    without a list position. Read it before writing the next observation.
-   The request covers external actions, the workspace guide and target IDs.
+   The request covers external actions, the open state, step and target IDs.
 3. For a list of IDs, call `observeInspectorTarget(node, length)` in order.
    Write a tab followed by the structural selector into the exchange, or
    pass length zero for a missing target. An empty list requests visible
@@ -98,6 +105,12 @@ freezes the report while the workspace continues saving edits.
    `unavailableInspector()` supplies a full fallback render for just that
    host, including after a partially applied patch. The next valid update
    can restore the report.
+5. `renderFeedback()` publishes a separate patch in `getFeedbackBuffer()`
+   with a 1 KiB limit from `getFeedbackCapacity()`. Zero means unchanged.
+   A negative result signals failure. On failure or rejection by the
+   [host writer](integration.md#secondary-status-updates), call
+   `invalidateFeedback()` to publish all bindings next time. A full
+   workspace render invalidates them automatically.
 
 The original `inspectRender()` summary uses its own 1,024-byte buffer.
 None of these hooks replaces the workspace render being inspected.
@@ -224,8 +237,9 @@ recording of the original side-panel layout.
 
 Compare the [original example](requests/042-interactive-workspace-showcase.md),
 [inline editing](requests/101-inline-workspace.md),
-[typed workspace decisions](requests/102-typed-workspace-decisions.md#measurements)
-and the [compiled inspector](requests/103-compiled-inspector.md#measurements).
+[typed workspace decisions](requests/102-typed-workspace-decisions.md#measurements),
+the [compiled inspector](requests/103-compiled-inspector.md#measurements)
+and [shared browser decisions](requests/104-browser-decisions.md#measurements).
 Run `zig run tools/browser_modules.zig`
 after building to see current asset sizes. The browser artifact test checks
 that reordering emits moves and the workspace stays within its initial
@@ -238,7 +252,8 @@ GitHub Pages artifact. Under Settings → Pages, select GitHub Actions as the
 source. Allow only the `main` branch in the `github-pages` environment.
 
 The site builder derives one version from the workspace HTML, styles,
-templates, example Zig sources and three JavaScript adapters. It applies that
+templates, example Zig sources, three JavaScript adapters, DOM host and
+shared behavior Wasm. It applies that
 version to the workspace asset URLs, including module imports and Wasm.
 Changing a workspace source invalidates those cached files together.
 The version query leaves the tab's pathname-based storage key unchanged.

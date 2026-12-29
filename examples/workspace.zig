@@ -520,11 +520,13 @@ fn render(input: struct { candidate: State, mode: gui.patch.RenderMode }) u32 {
     state.selected = selected;
     snapshot = next;
     mode = input.mode;
+    if (mode == .full) invalidateFeedback();
     return @intCast(output_len);
 }
 
 pub export fn init() u32 {
     const candidate = if (session_prepared) state else seed();
+    save_feedback = saving;
     session_prepared = false;
     mounted = true;
     return render(.{ .candidate = candidate, .mode = .full });
@@ -727,6 +729,32 @@ pub export fn unavailableInspector() u32 {
     return inspection_panel.unavailable(&panel_output) catch 0;
 }
 
+// Feedback has a separate projection and output. It never replaces the task
+// patch, invokes storage, or makes presentation changes part of the report.
+const saving = "Saving workspace…";
+var save_feedback: []const u8 = saving;
+var feedback = @import("workspace_feedback.zig").Feedback{};
+var feedback_output: [1024]u8 = undefined;
+pub export fn getFeedbackBuffer() usize {
+    return @intFromPtr(&feedback_output);
+}
+pub export fn getFeedbackCapacity() u32 {
+    return feedback_output.len;
+}
+pub export fn invalidateFeedback() void {
+    feedback.invalidate();
+}
+pub export fn renderFeedback() i32 {
+    const panel = &inspection_panel.current.panel;
+    return @intCast(feedback.project(.{
+        .open = panel.open,
+        .how = panel.how,
+        .step = panel.step,
+        .status = panel.status,
+        .save = save_feedback,
+    }, &feedback_output) catch return -1);
+}
+
 pub export fn getExchangeBuffer() usize {
     return @intFromPtr(&exchange);
 }
@@ -888,8 +916,35 @@ pub export fn sessionFeedback(result: u32) u32 {
         else
             "Saved in this tab · survives page changes and reloads",
     };
+    save_feedback = message;
     @memcpy(session_text[0..message.len], message);
     return @intCast(message.len);
+}
+
+test "secondary projection preserves task output and session text, and republishes on resync" {
+    try std.testing.expect(initInspector() > 0 and init() > 0);
+    const task = try std.testing.allocator.dupe(u8, output[0..output_len]);
+    defer std.testing.allocator.free(task);
+    try std.testing.expect(sessionFeedback(0) > 0);
+    const encoded = try std.testing.allocator.dupe(u8, session_text[0..saveStored()]);
+    defer std.testing.allocator.free(encoded);
+    const first = renderFeedback();
+    try std.testing.expect(first > 0);
+    try std.testing.expect(std.mem.indexOf(u8, feedback_output[0..@intCast(first)], "Saving unavailable") != null);
+    try std.testing.expectEqual(0, renderFeedback());
+    @memcpy(inspection_view[0..3], "how");
+    try std.testing.expect(inspectEvent(3, 0) > 0 and renderInspector() >= 0);
+    const delta = renderFeedback();
+    try std.testing.expect(delta > 0 and delta < first);
+    try std.testing.expectEqual(0, renderFeedback());
+    try std.testing.expectEqualStrings(task, output[0..output_len]);
+    try std.testing.expectEqualStrings(encoded, session_text[0..encoded.len]);
+    invalidateFeedback();
+    const replay = renderFeedback();
+    try std.testing.expect(replay > delta);
+    try std.testing.expect(resync() > 0);
+    try std.testing.expectEqual(replay, renderFeedback());
+    try std.testing.expect(initInspector() > 0);
 }
 
 test "stored text round trips legacy bytes and rejects hostile lengths before mount" {

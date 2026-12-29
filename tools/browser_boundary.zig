@@ -26,11 +26,12 @@ fn oneOf(value: Text, options: []const Text) bool {
     return false;
 }
 
-// These bindings hold native drag handles or prevent reentrant patching.
+// These bindings hold native drag handles, a host-bound presentation writer
+// or the guard against reentrant patching.
 // New mutable bindings require an ownership review.
 fn browserBinding(module: Text, name: Text) bool {
     if (std.mem.eql(u8, module, "workspace.js")) return oneOf(name, &.{ "source", "destination" });
-    if (std.mem.eql(u8, module, "workspace-session.js")) return std.mem.eql(u8, name, "patching");
+    if (std.mem.eql(u8, module, "workspace-session.js")) return oneOf(name, &.{ "patching", "present" });
     return false;
 }
 
@@ -132,6 +133,7 @@ test "allow browser observations, selectors and protocol validation" {
     ;
     try std.testing.expect(inspect("workspace.js", source) == null);
     try std.testing.expect(inspect("workspace-session.js", "let patching = false;") == null);
+    try std.testing.expect(inspect("workspace-session.js", "let present;") == null);
 }
 
 test "reject decisions inside an existing browser module" {
