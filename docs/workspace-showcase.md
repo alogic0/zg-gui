@@ -40,13 +40,16 @@ how to continue.
 ## Inspect a render
 
 1. Open **DOM inspector** beside the text controls. A fresh page shows the
-   byte length of the full HTML render. Choose **Edit task name** and type.
-2. Select **Set text** to locate the row label or **Set value** to locate
-   the input. The numeric ID corresponds to the element's `data-node-id`.
-3. Use **Move task up** or **Move task down** in Task details. Select a
-   **Move** command to locate a retained row. Removed nodes stay listed
-   with their buttons disabled.
-4. **Pause** freezes the list and clears highlights. Keep editing, then
+   byte length of the full HTML render and a list of live elements. Choose
+   **Status** or **Notes** to highlight the corresponding field.
+2. Choose **Next task**. Zig selects another visible task and the panel
+   shows the commands that updated the workspace. Select a command to
+   locate its target. The numeric ID matches the element's `data-node-id`.
+3. Choose **Move up** or **Move down** to reorder the selected task and
+   inspect a **Move** command. This changes the task order in the current tab.
+4. Choose **Edit task name** and type in the selected field. Select
+   **Set text** to locate the row label or **Set value** to locate the input.
+5. **Pause** freezes the list and clears highlights. Keep editing, then
    **Resume** to see the latest render. Close the panel with **×** or **Esc**.
 
 ![Workspace inspector after editing a task name](images/workspace-inspector.png)
@@ -54,7 +57,8 @@ how to continue.
 The inspector reports [commands](protocol.md) from the latest render that
 the host applied. Several commands can target one element. A value command
 can match what the user already typed, so the count can differ from the
-number of browser mutations. A valid empty patch shows zero commands.
+number of browser mutations. A valid empty patch shows zero commands
+and brings back the list of live elements. Removed targets are disabled.
 The panel shows the first 24 commands and counts the entire UTF-8 stream.
 
 The example's [Zig reader](../examples/inspector.zig) writes only the mode,

@@ -34,8 +34,9 @@ return render(.{ .candidate = next, .mode = .patch });</code></pre>
     <p>The example saves a bounded, validated workspace snapshot in this tab’s sessionStorage. Tasks survive page navigation and reloads; Reset demo restores the sample. The browser stores the snapshot while Zig owns its format and validates restored data. Theme preference is saved separately. There is no backend or cross-device saving. Search folds ASCII case and matches UTF-8 text byte-for-byte otherwise. User edits allow 48 UTF-16 units for titles/search and 256 for notes, fitting their UTF-8 byte buffers.</p>
     <h2>3. Update the smallest owner</h2>
     <p>Open <strong>DOM inspector</strong> by the project title on <a href="index.html">Showcase</a>.
-      Edit a task name, then move its row. Compare the text and value commands with the move command.
-      Select an entry to locate its target. The inspector shows command types and node IDs without copying your input.</p>
+      Pick a live element to highlight it. Choose <strong>Next task</strong> to see the commands for a selection change.
+      Then move the row or type a new task name. Select a command to locate its target.
+      The inspector shows command types and node IDs without copying your input.</p>
     <p>Changing a title updates its text and form value. Reordering emits move commands for retained keyed rows. The table, detail panel, and unrelated controls keep their DOM identity. Try typing in Notes, then use the Move task controls.</p>
     <p>Creation and deletion add or remove individual rows. Changing a filter removes excluded rows; their DOM objects are recreated when they return. Task data remains in Zig throughout.</p>
     <section id="basics-state"><h2>Basics: live input</h2><p>Type a workspace name to see its greeting update. The example copies admitted text into Zig state and projects only the changed values.</p><p><a href="source/demo.zig" download>Read demo.zig</a> · <a href="source/demo.gui.html" download>Read the Basics template</a></p></section>

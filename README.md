@@ -42,11 +42,11 @@ and mobile. Use **A− / A+** by the project title to scale workspace text
 from 80% to 140%. The site navigation stays in place.
 The three overview cards share one compiled template component.
 
-Open **DOM inspector** next to the text controls and choose **Edit task name**.
-Type a new name and select **Set text** to locate the updated row label.
-Then move the task and select **Move** to see which elements changed position.
-The inspector shows the commands from the latest render and their total byte
-count. [See how it works](docs/workspace-showcase.md#inspect-a-render).
+Open **DOM inspector** next to the text controls. Pick a live element to
+locate it or choose **Next task** to see the commands Zig sends in one click.
+Try **Move up** to inspect a reorder. To trace a text change, choose
+**Edit task name** and type in the selected field.
+[See how it works](docs/workspace-showcase.md#inspect-a-render).
 
 No account, backend, external assets, or runtime npm dependencies. Workspace
 changes survive page navigation and reloads within the same browser tab.
