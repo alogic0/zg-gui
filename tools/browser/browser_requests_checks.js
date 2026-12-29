@@ -40,7 +40,10 @@ batch([dialog(false),frame(12)]);browser.sync(); batch([dialog(false),frame(13)]
 await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));
 assert.ok(!events.some(e=>e.kind===9&&e.value.revision===12)); assert.ok(events.some(e=>e.kind===9&&e.value.revision===13));
 // Validate the whole batch before applying its first command.
-for(const bad of [[{...scheme,value:'light'},focus(999,4)], [{...scheme,value:'invalid'}], [{...focus(1,4),selector:'body'}], [frame(0)], [frame(21),frame(22)], new Array(17).fill(dialog(false)), [{kind:'script',source:'evil'}]]) {
+for(const bad of [[{...scheme,value:'light'},focus(999,4)], [{...scheme,value:'invalid'}], [{...focus(1,4),selector:'body'}], [frame(0)], [frame(21),frame(22)], new Array(17).fill(dialog(false)), [{kind:'script',source:'evil'}],
+  [{...frame(13),kind:['frame']}], [{...frame(13),kind:'constructor'}], [{...scheme,kind:'__proto__'}],
+  [{...scheme,key:'x'.repeat(129)}], [{...focus(1,4),mode:'bogus'}], [focus(1,4,'bogus')],
+  [{kind:'scroll',owner:1,revision:1,x:16777217,y:0}]]) {
   batch(bad); let refused=false;try{browser.sync();}catch{refused=true;}assert.ok(refused);assert.equal(document.documentElement.dataset.theme,'dark');
 }
 batch([dialog(false)]);browser.sync();

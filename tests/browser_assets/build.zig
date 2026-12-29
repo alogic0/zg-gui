@@ -12,7 +12,7 @@ pub fn build(b: *std.Build) void {
     }) });
     app.entry = .disabled;
     app.rdynamic = true;
-    const features = gui.WebAppFeatures{ .worker = true };
+    const features = gui.WebAppFeatures{ .worker = true, .files = true };
     gui.addWebApp(b, .{ .dependency = dep, .artifact = app, .features = features });
     const site = gui.addStaticSite(b, .{
         .dependency = dep,
@@ -28,7 +28,8 @@ pub fn build(b: *std.Build) void {
         .target = b.graph.host,
     }) });
     tests.root_module.addOptions("install", options);
-    tests.root_module.addAnonymousImport("behavior", .{ .root_source_file = dep.path("web/behavior.wasm") });
+    inline for (.{ "behavior.js", "behavior.wasm", "file-host.js" }) |asset|
+        tests.root_module.addAnonymousImport(asset, .{ .root_source_file = dep.path("web/" ++ asset) });
     const run = b.addRunArtifact(tests);
     run.has_side_effects = true;
     run.step.dependOn(b.getInstallStep());

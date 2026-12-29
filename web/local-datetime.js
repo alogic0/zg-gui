@@ -1,8 +1,8 @@
-import { behavior } from './behavior.js';
+import { behavior, protocol } from './behavior.js';
 
 const encoder = new TextEncoder();
 const decoder = new TextDecoder('utf-8', { fatal: true });
-const modes = { field: 0, instant: 1, label: 2, datedLabel: 3 };
+const modes = protocol.dateMode;
 
 // Date supplies the browser's local fields for this particular instant.
 // Zig checks the original input against the observations before formatting.
@@ -27,7 +27,7 @@ export function instantFromLocal(value) {
 }
 export function localTimeLabel(value, { format = 'instant-local' } = {}) {
   if (format === 'instant-local') return project(modes.label, value);
-  if (format === 'instant-local-date') return project(modes.datedLabel, value);
+  if (format === 'instant-local-date') return project(modes.dated_label, value);
   return value;
 }
 export function declaredInputValue(input) {

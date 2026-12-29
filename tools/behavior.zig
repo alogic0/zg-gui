@@ -9,16 +9,16 @@ const std = @import("std");
 var key_bytes: [Keyboard.max_key_bytes]u8 = undefined;
 var text_bytes: [Keyboard.max_declaration_bytes]u8 = undefined;
 
-export fn keyBuffer() usize {
+pub export fn keyBuffer() usize {
     return @intFromPtr(&key_bytes);
 }
-export fn textBuffer() usize {
+pub export fn textBuffer() usize {
     return @intFromPtr(&text_bytes);
 }
-export fn keyCapacity() u32 {
+pub export fn keyCapacity() u32 {
     return key_bytes.len;
 }
-export fn textCapacity() u32 {
+pub export fn textCapacity() u32 {
     return text_bytes.len;
 }
 
@@ -36,12 +36,12 @@ fn key(length: u32, flags: u32) ?Keyboard.Key {
     };
 }
 
-export fn matches(length: u32, flags: u32, size: u32) bool {
+pub export fn matches(length: u32, flags: u32, size: u32) bool {
     if (size > text_bytes.len) return false;
     return Keyboard.matches(.{ .event = key(length, flags) orelse return false, .declaration = text_bytes[0..size] });
 }
 
-export fn rove(length: u32, flags: u32, size: u32, count: u32, current: i32) i32 {
+pub export fn rove(length: u32, flags: u32, size: u32, count: u32, current: i32) i32 {
     if (size > text_bytes.len or current < -1 or count > std.math.maxInt(i32)) return -1;
     const index = Keyboard.rove(.{
         .event = key(length, flags) orelse return -1,
@@ -52,7 +52,7 @@ export fn rove(length: u32, flags: u32, size: u32, count: u32, current: i32) i32
     return @intCast(index);
 }
 
-export fn dialog(event: u32, position: u32, facts: u32, length: u32, flags: u32) u32 {
+pub export fn dialog(event: u32, position: u32, facts: u32, length: u32, flags: u32) u32 {
     const kind = std.enums.fromInt(Dialog.Event, event) orelse return 0;
     if (facts > 15) return 0;
     return @backingInt(Dialog.decide(.{
@@ -66,19 +66,17 @@ export fn dialog(event: u32, position: u32, facts: u32, length: u32, flags: u32)
     }));
 }
 
-export fn formState(event: u32, previous: u32) u32 {
+pub export fn formState(event: u32, previous: u32) u32 {
     if (previous > 7) return 0;
     const state = FormState{ .dirty = previous & 2 != 0, .touched = previous & 4 != 0 };
     const next = state.transition(std.enums.fromInt(FormState.Event, event) orelse return 0);
-    return @as(u32, @intFromBool(next.pristine())) |
-        @as(u32, @intFromBool(next.dirty)) << 1 |
-        @as(u32, @intFromBool(next.touched)) << 2;
+    return next.flags();
 }
 
 // Copy all five values before the next call. Converting u32 indices to
 // doubles is exact, and lets the host read one aligned result.
 var slice: [5]f64 = undefined;
-export fn windowSlice(top: f64, height: f64, row: f64, count: u32, overscan: u32) usize {
+pub export fn windowSlice(top: f64, height: f64, row: f64, count: u32, overscan: u32) usize {
     const result = gui.Window.calculatePixels(.{
         .scroll_top = top,
         .viewport_height = height,
@@ -90,7 +88,7 @@ export fn windowSlice(top: f64, height: f64, row: f64, count: u32, overscan: u32
     return @intFromPtr(&slice);
 }
 
-export fn routeEvent(event: u32, control: u32, flags: u32) u32 {
+pub export fn routeEvent(event: u32, control: u32, flags: u32) u32 {
     const Dispatch = gui.browser.Dispatch;
     if (flags > 31) return 0;
     return @backingInt(Dispatch.decide(.{
@@ -104,41 +102,41 @@ export fn routeEvent(event: u32, control: u32, flags: u32) u32 {
     }));
 }
 
-export fn observedSize(length: u32, width: f64) u32 {
+pub export fn observedSize(length: u32, width: f64) u32 {
     if (length > text_bytes.len) return 0;
     const label = gui.browser.Breakpoints.choose(text_bytes[0..length], width) catch return 0;
     @memmove(text_bytes[0..label.len], label);
     return @intCast(label.len);
 }
 
-export fn optimistic(event: u32, pending: u32, flags: u32) u32 {
+pub export fn optimistic(event: u32, pending: u32, flags: u32) u32 {
     return @backingInt(gui.browser.Optimistic.fromWire(.{ .event = event, .pending = pending, .flags = flags }));
 }
 
-export fn lifecycle(state: u32, event: u32, hydrate: u32) i32 {
+pub export fn lifecycle(state: u32, event: u32, hydrate: u32) i32 {
     return gui.browser.Lifecycle.fromWire(.{ .state = state, .event = event, .hydrate = hydrate });
 }
 
 const Navigation = gui.browser.Navigation;
 
-export fn navigationPop(flags: u32) u32 {
+pub export fn navigationPop(flags: u32) u32 {
     return Navigation.popWire(flags);
 }
-export fn navigationDelta(from_step: f64, to_step: f64, from_index: f64, to_index: f64) i32 {
+pub export fn navigationDelta(from_step: f64, to_step: f64, from_index: f64, to_index: f64) i32 {
     return Navigation.distance(.{ .from_step = from_step, .to_step = to_step, .from_index = from_index, .to_index = to_index }) orelse 0;
 }
-export fn navigationScroll(flags: u32, remembered: f64, stored: f64) u32 {
+pub export fn navigationScroll(flags: u32, remembered: f64, stored: f64) u32 {
     return Navigation.scrollWire(.{ .flags = flags, .remembered = remembered, .stored = stored });
 }
-export fn navigationTraverse(delta: f64) bool {
+pub export fn navigationTraverse(delta: f64) bool {
     return Navigation.canTraverse(delta);
 }
 
-export fn hydration(event: u32, mode: u32, pending: u32, flags: u32) i32 {
+pub export fn hydration(event: u32, mode: u32, pending: u32, flags: u32) i32 {
     return gui.browser.Hydration.fromWire(.{ .event = event, .mode = mode, .pending = pending, .flags = flags });
 }
 
-export fn dateTime(mode: u32, length: u32, year: i32, month: i32, day: i32, hour: i32, minute: i32, second: i32, millisecond: i32, offset: i32) i32 {
+pub export fn dateTime(mode: u32, length: u32, year: i32, month: i32, day: i32, hour: i32, minute: i32, second: i32, millisecond: i32, offset: i32) i32 {
     const DT = gui.browser.DateTime;
     if (length > text_bytes.len) return -2;
     return DT.render(.{
@@ -157,12 +155,12 @@ export fn dateTime(mode: u32, length: u32, year: i32, month: i32, day: i32, hour
     }, &text_bytes) catch -2;
 }
 
-export fn reconcile(kind: u32, event: u32, revision: u32, previous: u32, flags: u32) i32 {
+pub export fn reconcile(kind: u32, event: u32, revision: u32, previous: u32, flags: u32) i32 {
     return gui.browser.Reconcile.fromWire(.{ .kind = kind, .event = event, .revision = revision, .previous = previous, .flags = flags });
 }
 
 var motion_result: [4]f64 = undefined;
-export fn motion(event: u32, phase: u32, flags: u32, timeout: f64, x0: f64, y0: f64, x1: f64, y1: f64) usize {
+pub export fn motion(event: u32, phase: u32, flags: u32, timeout: f64, x0: f64, y0: f64, x1: f64, y1: f64) usize {
     motion_result = gui.browser.Motion.fromWire(.{
         .event = event,
         .phase = phase,
@@ -176,6 +174,6 @@ export fn motion(event: u32, phase: u32, flags: u32, timeout: f64, x0: f64, y0: 
     return @intFromPtr(&motion_result);
 }
 
-export fn fileOperation(event: u32, flags: u32, count: u32, bytes: f64, limit: u32) i32 {
+pub export fn fileOperation(event: u32, flags: u32, count: u32, bytes: f64, limit: u32) i32 {
     return gui.browser.Files.fromWire(.{ .event = event, .flags = flags, .count = count, .bytes = bytes, .limit = limit });
 }

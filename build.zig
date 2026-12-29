@@ -95,12 +95,30 @@ pub fn build(b: *std.Build) void {
         behavior.rdynamic = true;
         behavior.export_memory = true;
         behavior.stack_size = 16 * 1024;
+        const generator = b.addExecutable(.{
+            .name = "browser-protocol",
+            .root_module = b.createModule(.{
+                .root_source_file = b.path("tools/browser_protocol.zig"),
+                .target = b.graph.host,
+                .optimize = .debug,
+                .imports = &.{.{ .name = "zg_gui", .module = b.createModule(.{
+                    .root_source_file = b.path("src/root.zig"),
+                    .target = b.graph.host,
+                    .optimize = .debug,
+                }) }},
+            }),
+        });
+        const loader = b.addRunArtifact(generator).addOutputFileArg("behavior.js");
         const update = b.addUpdateSourceFiles();
+        update.addCopyFileToSource(loader, "web/behavior.js");
         update.addCopyFileToSource(behavior.getEmittedBin(), "web/behavior.wasm");
-        b.step("update-behavior", "Regenerate the shared browser Wasm module").dependOn(&update.step);
+        b.step("update-behavior", "Regenerate the shared browser Wasm module and its protocol").dependOn(&update.step);
         const verify = b.addCheckFile(behavior.getEmittedBin(), .{ .expected_exact = @embedFile("web/behavior.wasm") });
         verify.setName("Verify web/behavior.wasm (run zig build update-behavior after edits)");
         architecture.dependOn(&verify.step);
+        const protocol = b.addCheckFile(loader, .{ .expected_exact = @embedFile("web/behavior.js") });
+        protocol.setName("Verify web/behavior.js (run zig build update-behavior after edits)");
+        architecture.dependOn(&protocol.step);
         if (b.lazyDependency("source_audit", .{ .target = b.graph.host, .optimize = .debug })) |audit| {
             const imports = b.addRunArtifact(audit.artifact("zig-source-audit"));
             imports.addArgs(&.{ "--root", ".", "--include", "src", "--rules", "tools/architecture.json" });

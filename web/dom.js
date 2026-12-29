@@ -1,12 +1,10 @@
 import { createNodeRegistry } from './node-registry.js';
 import { localDatetime, localTimeLabel, applyInitialTimeFormats, declaredInputValue } from './local-datetime.js';
 
-import { behavior } from './behavior.js';
+import { behavior, protocol } from './behavior.js';
 
-// Numeric tags mirror gui.browser.Dialog. Each call returns one finite effect.
-const dialogEvent = { open: 0, focusIn: 1, key: 2, close: 3 };
-const dialogPosition = { outside: 0, first: 1, last: 2, single: 3, inside: 4 };
-const dialogCommand = ['native', 'first', 'last', 'container', 'dismiss', 'remember', 'restore', 'forget'];
+const { dialogEvent, dialogPosition, dialogCommand, formEvent, dispatchControl,
+  optimisticEvent, optimisticCommand, hydrationMode } = protocol;
 const encoder = new TextEncoder();
 function write(buffer, text) {
   const { read, written } = encoder.encodeInto(text, buffer);
@@ -47,16 +45,18 @@ export function bindControls({ root, signal, onError, dispatch, setInput }) {
       const click = event.type === 'click';
       const el = event.target.closest?.(click ? '[data-event]' : '[data-input-kind]');
       if (!el || !root.contains(el)) return;
-      const kind = el.tagName === 'SELECT' ? 1 : el.type === 'checkbox' ? 2 : el.type === 'radio' ? 3 : 0;
+      const kind = el.tagName === 'SELECT' ? dispatchControl.select :
+        el.type === 'checkbox' ? dispatchControl.checkbox : el.type === 'radio' ? dispatchControl.radio : dispatchControl.other;
       const modified = event.metaKey || event.ctrlKey || event.shiftKey || event.altKey;
       const flags = +el.matches(':disabled,[disabled]') | !!el.closest('[inert]') << 1 |
         (event.button === 0) << 2 | modified << 3 | event.defaultPrevented << 4;
-      const command = behavior.api.routeEvent(click ? 0 : event.type === 'input' ? 1 : 2, kind, flags);
-      if (command === 0) return;
-      if (command === 1 && click) {
+      const tag = behavior.api.routeEvent(protocol.dispatchEvent[event.type], kind, flags);
+      const command = protocol.dispatchCommand[tag];
+      if (command === 'native') return;
+      if (command === 'action' && click) {
         event.preventDefault();
         dispatch({ action: Number(el.dataset.event), value: Number(el.dataset.value || 0) });
-      } else if (command === 2 && !click) {
+      } else if (command === 'edit' && !click) {
         setInput({ kind: Number(el.dataset.inputKind), value: declaredInputValue(el) });
       } else throw new Error('Invalid dispatch command');
     } catch (error) { onError(error); }
@@ -144,13 +144,12 @@ export function createDomHost({ root, onStructure = () => {}, onPatch = () => {}
 
   const controlSelector = 'input:not([type=button],[type=submit],[type=reset],[type=image]), textarea, select';
   const formFlags = ['data-pristine', 'data-dirty', 'data-touched'];
-  const formEvent = { mount: 0, input: 1, change: 1, blur: 2, reset: 3, canceled: 4 };
   const resets = new Map();
 
   function updateControl(control, observation) {
     const before = formFlags.reduce((bits, name, i) => bits | (control.getAttribute(name) === 'true') << i, 0);
     const after = api.formState(observation, before);
-    if (![1, 2, 5, 6].includes(after)) throw new Error('Invalid form state');
+    if (!protocol.formFlags.includes(after)) throw new Error('Invalid form state');
     formFlags.forEach((name, i) => {
       if (after & (1 << i)) {
         if (control.getAttribute(name) !== 'true') control.setAttribute(name, 'true');
@@ -169,7 +168,7 @@ export function createDomHost({ root, onStructure = () => {}, onPatch = () => {}
     const pending = resets.get(form);
     if (!pending || pending.event.eventPhase !== 0) return;
     resets.delete(form);
-    const observation = pending.event.defaultPrevented ? formEvent.canceled : formEvent.reset;
+    const observation = pending.event.defaultPrevented ? formEvent.reset_canceled : formEvent.reset;
     for (const control of pending.controls)
       if (root.contains(control) && control.form === form) updateControl(control, observation);
   }
@@ -188,7 +187,7 @@ export function createDomHost({ root, onStructure = () => {}, onPatch = () => {}
     const control = event.target;
     if (!control.matches?.(controlSelector) || !root.contains(control)) return;
     finishReset(control.form);
-    updateControl(control, formEvent[event.type]);
+    updateControl(control, event.type === 'blur' ? formEvent.blur : formEvent.edit);
   }
 
   const observedElements = new Set();
@@ -242,16 +241,14 @@ export function createDomHost({ root, onStructure = () => {}, onPatch = () => {}
   const hydratedIslands = new WeakSet();
   const registrations = new Map();
   const canObserve = typeof window.IntersectionObserver === 'function';
-  const triggers = ['scan', 'intersecting', 'outside', 'idle', 'cancel'];
-  const commands = ['ignore', 'observe', 'schedule', 'activate', 'cancel'];
 
   function islandEvent(island, event, token) {
     const old = registrations.get(island);
-    const mode = island.dataset.hydrate === 'visible' ? 1 : island.dataset.hydrate === 'idle' ? 2 : 0;
+    const mode = hydrationMode[island.dataset.hydrate] ?? hydrationMode.none;
     const flags = +(island.isConnected && root.contains(island)) |
       (hydratedIslands.has(island) || island.dataset.hydrated === 'true') << 1 |
       disposed << 2 | canObserve << 3 | (token !== undefined && old !== token) << 4;
-    const op = commands[api.hydration(triggers.indexOf(event), mode, old?.mode ?? 0, flags)];
+    const op = protocol.hydrationCommand[api.hydration(protocol.hydrationEvent.indexOf(event), mode, old?.mode ?? hydrationMode.none, flags)];
     if (!op) throw new Error('Invalid hydration command');
     if (op === 'ignore') return;
     if (old) {
@@ -306,10 +303,6 @@ export function createDomHost({ root, onStructure = () => {}, onPatch = () => {}
   const flipFirst = new Map();
   const motions = new Map();
   const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)');
-  // Numeric tags mirror gui.browser.Motion.
-  const motionEvents = ['layout','frame','remove','reuse','end','cancel','capture'];
-  const motionPhases = ['idle','invert','playing','exiting','entering'];
-  const motionCommands = ['ignore','invert','play','remove','exit','enter','release'];
 
   function motion(target, event, token, first, last) {
     const old = motions.get(target);
@@ -320,10 +313,10 @@ export function createDomHost({ root, onStructure = () => {}, onPatch = () => {}
     const owned = !disposed && target.isConnected && root.contains(target);
     const stale = token !== undefined && token !== old;
     const flags = +!!reduced?.matches | !!validName << 1 | owned << 2 | stale << 3;
-    const pointer = api.motion(motionEvents.indexOf(event), motionPhases.indexOf(old?.phase ?? 'idle'),
+    const pointer = api.motion(protocol.motionEvent.indexOf(event), protocol.motionPhase.indexOf(old?.phase ?? 'idle'),
       flags, /^\d+$/.test(timeout) ? Number(timeout) : NaN, first?.left, first?.top, last?.left, last?.top);
     const [code, delay, dx, dy] = new Float64Array(api.memory.buffer, pointer, 4);
-    const op = motionCommands[code];
+    const op = protocol.motionCommand[code];
     if (!op || !Number.isInteger(delay) || delay < 0 || delay > 0x7fffffff ||
         !Number.isFinite(dx) || !Number.isFinite(dy)) throw new Error('Invalid motion result');
     if (op === 'ignore') return;
@@ -480,7 +473,7 @@ export function createDomHost({ root, onStructure = () => {}, onPatch = () => {}
     const overlap = [...optimisticBuffer.values()].some(p => p.target.contains(target) || target.contains(p.target));
     const flags = +owned(target) | optimisticBuffer.has(actionId) << 1 | overlap << 2 |
       (textContent !== undefined && target.childElementCount > 0) << 3;
-    if (api.optimistic(0, optimisticBuffer.size, flags) !== 1) throw new Error('Optimistic update rejected');
+    if (optimisticCommand[api.optimistic(optimisticEvent.apply, optimisticBuffer.size, flags)] !== 'begin') throw new Error('Optimistic update rejected');
 
     // Retain only the values we own. Rewriting a container's text loses drafts.
     const saved = fields.map(([key, value]) => [key, value, target.getAttribute(key)]);
@@ -498,19 +491,19 @@ export function createDomHost({ root, onStructure = () => {}, onPatch = () => {}
     const pending = target.dataset.optimisticState === 'pending';
     const current = pending && saved.every(([key, value]) => target.getAttribute(key) === value) &&
       (textContent === undefined || !target.childElementCount && target.textContent === textContent);
-    const command = api.optimistic(event, optimisticBuffer.size, +owned(target) | 2 | current << 4);
-    if (command === 4) {
+    const command = optimisticCommand[api.optimistic(event, optimisticBuffer.size, +owned(target) | 2 | current << 4)];
+    if (command === 'discard') {
       optimisticBuffer.delete(actionId);
       if (owned(target) && pending) delete target.dataset.optimisticState;
       return false;
     }
-    if (command !== event + 1) throw new Error('Invalid optimistic result');
+    if (command !== (event === optimisticEvent.confirm ? 'confirm' : 'restore')) throw new Error('Invalid optimistic result');
     optimisticBuffer.delete(actionId);
-    if (command === 3) {
+    if (command === 'restore') {
       for (const [key, , old] of saved) assign(target, key, old);
       if (before !== undefined) target.textContent = before;
     }
-    target.dataset.optimisticState = command === 3 ? 'reverted' : 'confirmed';
+    target.dataset.optimisticState = command === 'restore' ? 'reverted' : 'confirmed';
     return true;
   }
 
@@ -526,13 +519,13 @@ export function createDomHost({ root, onStructure = () => {}, onPatch = () => {}
   function remember(trap, related) {
     const outside = related instanceof window.HTMLElement && root.contains(related) && !trap.contains(related);
     const facts = openers.has(trap) << 1 | outside << 3;
-    if (dialogCommand[api.dialog(dialogEvent.focusIn, 0, facts, 0, 0)] === 'remember') openers.set(trap, related);
+    if (dialogCommand[api.dialog(dialogEvent.focus_in, dialogPosition.outside, facts, 0, 0)] === 'remember') openers.set(trap, related);
   }
 
   function release(trap) {
     const opener = openers.get(trap);
     const available = opener?.isConnected && root.contains(opener) && eligible(opener);
-    const decision = api.dialog(dialogEvent.close, 0, openers.has(trap) << 1 | available << 2, 0, 0);
+    const decision = api.dialog(dialogEvent.close, dialogPosition.outside, openers.has(trap) << 1 | available << 2, 0, 0);
     openers.delete(trap);
     if (dialogCommand[decision] === 'restore' && available) opener.focus({ preventScroll: true });
   }
@@ -755,7 +748,8 @@ export function createDomHost({ root, onStructure = () => {}, onPatch = () => {}
           if (target.childElementCount) cancelMotions(target, true);
           releaseIslands(target, true);
           nodes.forgetChildren(target);
-          target.textContent = localTimeLabel(fragment, { format: target.dataset.textFormat || 'plain' });
+          const format = target.dataset.textFormat || 'plain';
+          target.textContent = localTimeLabel(fragment, { format });
           if (target instanceof window.HTMLOptionElement) applySelectValues(target);
           continue;
         }
@@ -956,8 +950,8 @@ export function createDomHost({ root, onStructure = () => {}, onPatch = () => {}
     applyPatchStream,
     dispose,
     applyOptimistic,
-    confirmOptimistic: id => completeOptimistic(id, 1),
-    rollbackOptimistic: id => completeOptimistic(id, 2),
+    confirmOptimistic: id => completeOptimistic(id, optimisticEvent.confirm),
+    rollbackOptimistic: id => completeOptimistic(id, optimisticEvent.rollback),
     animateLayout: playFlipTransitions,
   });
 }

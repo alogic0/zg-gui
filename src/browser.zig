@@ -32,6 +32,8 @@ pub const Scheme = enum { light, dark };
 pub const Guard = enum { always, if_body };
 pub const max_bytes = 4096;
 pub const max_requests = 16;
+pub const max_key_bytes = 128;
+pub const max_scroll = 16_777_216;
 
 /// Interaction metadata for one form control. The host owns the live value
 /// and supplies the previous flags, including any restored during hydration.
@@ -43,6 +45,12 @@ pub const FormState = struct {
 
     pub fn pristine(self: FormState) bool {
         return !self.dirty;
+    }
+
+    pub fn flags(self: FormState) u32 {
+        return @as(u32, @intFromBool(self.pristine())) |
+            @as(u32, @intFromBool(self.dirty)) << 1 |
+            @as(u32, @intFromBool(self.touched)) << 2;
     }
 
     pub fn transition(self: FormState, event: Event) FormState {
@@ -63,7 +71,8 @@ test "form state preserves independent edit and blur observations through reset 
     try std.testing.expect(!edited.pristine() and !edited.touched);
     const both = blurred.transition(.edit);
     try std.testing.expectEqual(edited.transition(.blur), both);
-    for ([_]FormState{ initial, blurred, edited, both }) |state| {
+    for ([_]FormState{ initial, blurred, edited, both }, [_]u32{ 1, 5, 2, 6 }) |state, bits| {
+        try std.testing.expectEqual(bits, state.flags());
         try std.testing.expectEqual(state, state.transition(.mount));
         try std.testing.expectEqual(state, state.transition(.reset_canceled));
         try std.testing.expectEqual(initial, state.transition(.reset));
@@ -197,7 +206,7 @@ pub const Writer = struct {
         return value > 0;
     }
     fn key(self: *Writer, value: []const u8) bool {
-        if (value.len == 0 or value.len > 128) {
+        if (value.len == 0 or value.len > max_key_bytes) {
             self.output.failed = true;
             return false;
         }
@@ -218,7 +227,7 @@ pub const Writer = struct {
     }
     pub fn scroll(self: *Writer, input: struct { owner: u32, revision: u32, x: u32 = 0, y: u32 = 0 }) void {
         if (!self.positive(input.owner) or !self.positive(input.revision)) return;
-        if (input.x > 16777216 or input.y > 16777216) {
+        if (input.x > max_scroll or input.y > max_scroll) {
             self.output.failed = true;
             return;
         }

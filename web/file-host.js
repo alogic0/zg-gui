@@ -1,13 +1,10 @@
-import { behavior } from './behavior.js';
-
-const fileEvents = ['declarations', 'reconcile', 'select', 'loaded', 'invalid_encoding', 'failed', 'prepare', 'encoded'];
-const fileCommands = ['reject', 'accept', 'ignore', 'cancel', 'read', 'decode', 'encode', 'download', 'too_large', 'invalid_utf8', 'read_failed'];
+import { behavior, protocol } from './behavior.js';
 
 function decide(event, { owned = true, current = true, modified = false, missingSource = false,
   count = 0, bytes = 0, limit = 1 } = {}) {
   const flags = +owned | current << 1 | modified << 2 | missingSource << 3;
-  const tag = behavior.api.fileOperation(fileEvents.indexOf(event), flags, count, bytes, limit);
-  const command = fileCommands[tag];
+  const tag = behavior.api.fileOperation(protocol.fileEvent.indexOf(event), flags, count, bytes, limit);
+  const command = protocol.fileCommand[tag];
   if (!command) throw new Error('Invalid file command');
   return command;
 }

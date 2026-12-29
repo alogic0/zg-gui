@@ -1,4 +1,4 @@
-import { behavior } from './behavior.js';
+import { behavior, protocol } from './behavior.js';
 
 // Finite browser operations selected by Zig. No application state inference.
 export function createBrowserHost({root, wasm, onEvent, onError = error => console.error(error)}) {
@@ -12,7 +12,7 @@ export function createBrowserHost({root, wasm, onEvent, onError = error => conso
   const frames = new Map(), preferences = new Map(), revisions = new Map();
   let dialogs = new Map(), disposed = false;
   const uint = (n, zero = false) => Number.isInteger(n) && n >= (zero ? 0 : 1) && n <= 0xffffffff;
-  const key = k => typeof k === 'string' && /^[A-Za-z0-9_.-]{1,128}$/.test(k);
+  const key = k => typeof k === 'string' && k.length <= protocol.maxKeyBytes && /^[A-Za-z0-9_.-]+$/.test(k);
   function node(id) {
     if (!uint(id)) throw new Error('Browser request requires a positive node ID');
     const matches = root.querySelectorAll(`[data-node-id="${id}"]`);
@@ -20,16 +20,12 @@ export function createBrowserHost({root, wasm, onEvent, onError = error => conso
       throw new Error('Browser request target is missing or ambiguous');
     return matches[0];
   }
-  const fields = {
-    dialog:['kind','node','open','cancel','revision'], focus:['kind','owner','node','revision','mode','guard'],
-    scroll:['kind','owner','revision','x','y'], scheme:['kind','value','key','revision'],
-    frame:['kind','owner','revision','event'], preferences:['kind','owner','event','key'],
-  };
+  const { fields, requestKind, requestEvent, requestCommand } = protocol;
   function validate(commands) {
-    if (!Array.isArray(commands) || commands.length > 16) throw new Error('Browser batch exceeds request limit');
+    if (!Array.isArray(commands) || commands.length > protocol.maxRequests) throw new Error('Browser batch exceeds request limit');
     const unique = new Set();
     return commands.map(command => {
-      if (!command || typeof command !== 'object' || !fields[command.kind]
+      if (!command || typeof command !== 'object' || typeof command.kind !== 'string' || !Object.hasOwn(fields, command.kind)
         || Object.keys(command).length !== fields[command.kind].length
         || Object.keys(command).some(k => !fields[command.kind].includes(k))) throw new Error('Unknown browser request shape');
       const c = {...command};
@@ -44,13 +40,13 @@ export function createBrowserHost({root, wasm, onEvent, onError = error => conso
           || (c.open && c.revision === 0)) throw new Error('Invalid native dialog request');
       } else if (c.kind === 'focus') {
         c.target = node(c.node);
-        if (!['preserve_scroll','nearest','end'].includes(c.mode) || !['always','if_body'].includes(c.guard)) throw new Error('Invalid focus request');
+        if (!protocol.focusMode.includes(c.mode) || !protocol.focusGuard.includes(c.guard)) throw new Error('Invalid focus request');
         if (c.mode === 'end' && !(c.target instanceof window.HTMLTextAreaElement)
           && !(c.target instanceof window.HTMLInputElement && ['text','search','tel','url','password'].includes(c.target.type))) throw new Error('Text-end focus needs a text control');
       } else if (c.kind === 'scroll') {
-        if (![c.x,c.y].every(n => Number.isInteger(n) && n >= 0 && n <= 16777216)) throw new Error('Invalid viewport scroll');
+        if (![c.x,c.y].every(n => Number.isInteger(n) && n >= 0 && n <= protocol.maxScroll)) throw new Error('Invalid viewport scroll');
       } else if (c.kind === 'scheme') {
-        if (!['light','dark'].includes(c.value) || !key(c.key)) throw new Error('Invalid color scheme request');
+        if (!protocol.scheme.includes(c.value) || !key(c.key)) throw new Error('Invalid color scheme request');
       } else if (c.kind === 'frame') {
         if (!uint(c.event)) throw new Error('Invalid frame event kind');
       } else if (c.kind === 'preferences') {
@@ -59,14 +55,11 @@ export function createBrowserHost({root, wasm, onEvent, onError = error => conso
       return c;
     });
   }
-  const kinds = Object.keys(fields);
-  const events = ['sync','omit','deliver'];
-  const effects = ['ignore','consume','apply','show','close','schedule','cancel','observe','emit','release'];
   function decide(c, { previous, event = 'sync', current = false } = {}) {
     const flags = +(previous?.revision !== undefined) | (c.guard === 'if_body') << 1 |
       (document.activeElement === document.body) << 2 | !!c.open << 3 | !!c.target?.open << 4 |
       (previous?.key === c.key) << 5 | (previous?.event === c.event) << 6 | current << 7 | disposed << 8;
-    const effect = effects[behavior.api.reconcile(kinds.indexOf(c.kind), events.indexOf(event), c.revision, previous?.revision, flags)];
+    const effect = requestCommand[behavior.api.reconcile(requestKind.indexOf(c.kind), requestEvent.indexOf(event), c.revision, previous?.revision, flags)];
     if (!effect) throw new Error('Invalid request decision');
     return effect;
   }
@@ -95,7 +88,7 @@ export function createBrowserHost({root, wasm, onEvent, onError = error => conso
     if (disposed) return;
     const length = wasm.getHostLength();
     if (length === 0) return;
-    if (!uint(length) || length > 4096) throw new RangeError('Browser batch exceeds byte limit');
+    if (!uint(length) || length > protocol.maxBytes) throw new RangeError('Browser batch exceeds byte limit');
     const commands = validate(JSON.parse(decoder.decode(new Uint8Array(wasm.memory.buffer,wasm.getHostBuffer(),length))));
     // Reconcile native modality before any focus or viewport operation.
     const nextDialogs = new Map();

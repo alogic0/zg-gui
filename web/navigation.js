@@ -1,10 +1,8 @@
-import { behavior } from './behavior.js';
+import { behavior, protocol } from './behavior.js';
 
 const owners = new WeakSet();
 const positionLimit = 128;
-// Command tags mirror gui.browser.Navigation.
-const popCommand = ['anchor', 'notify', 'enter', 'check_guard', 'restore'];
-const scrollCommand = ['ignore', 'remembered', 'stored', 'fragment'];
+const { popCommand, scrollCommand } = protocol;
 
 function fields(value) {
   return value !== null && typeof value === 'object' &&

@@ -142,3 +142,19 @@ The [declarative example](../examples/web/startup.html) uses shared startup with
 an existing native module and no example JavaScript. Provider checks and source
 sizes are recorded in [request 085](requests/085-shared-browser-startup.md).
 Application measurements and acceptance belong to consumers.
+
+## Shared protocol and manual installation
+
+The public mount and application exports are unchanged. Distribute the
+matching runtime files from one revision. The optional browser request and
+file adapters also import `behavior.js`, which fetches its sibling
+`behavior.wasm`. Both public build helpers install this pair. A copied
+directory must include them even when it only uses a standalone adapter.
+The loader carries its query string across to the Wasm URL.
+
+The internal protocol in `behavior.js` is generated from Zig enums,
+request input fields, limits and the exported behavior functions. Frozen
+tables describe the tags in both directions where required. The loader
+checks function names and argument counts before making an instance
+available. Host adapters still check native targets, payloads and results
+at runtime. Use the public Zig types and adapters for integration.

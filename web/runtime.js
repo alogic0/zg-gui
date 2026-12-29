@@ -1,9 +1,8 @@
 import { createDomHost, bindControls } from './dom.js';
-import { behavior } from './behavior.js';
+import { behavior, protocol } from './behavior.js';
 
 const owners = new WeakSet();
-const events = ['full','patch','ready','committed','patch_failed','failure','dispose','input','reported_error'];
-const commands = ['ignore','initialize','hydrate','apply','resolve','resync','reject','fail','release','forward'];
+const { lifecycleEvent, lifecycleState, lifecycleCommand, renderMode } = protocol;
 
 // Internal bridge shared with worker-host. A single Zig transition authorizes
 // each effect. Store the state first since browser callbacks may be synchronous.
@@ -11,11 +10,11 @@ export function openRenderer({ root, hydrate, onError, onStructure, onPatch, onR
   if (owners.has(root)) throw new Error('Root already has a mounted GUI');
   const dom = createDomHost({ root, onStructure, onPatch });
   owners.add(root);
-  let state = 0;
+  let state = lifecycleState.indexOf('starting');
   function step(event) {
-    const result = behavior.api.lifecycle(state, events.indexOf(event), +!!hydrate);
-    const command = commands[result & 255];
-    if (result < 0 || (result >>> 8) > 6 || !command) throw new Error('Invalid lifecycle result');
+    const result = behavior.api.lifecycle(state, lifecycleEvent.indexOf(event), +!!hydrate);
+    const command = lifecycleCommand[result & 255];
+    if (result < 0 || !lifecycleState[result >>> 8] || !command) throw new Error('Invalid lifecycle result');
     state = result >>> 8;
     return command;
   }
@@ -23,8 +22,8 @@ export function openRenderer({ root, hydrate, onError, onStructure, onPatch, onR
     if (step('input') !== 'forward') throw new Error('GUI is not active or has been disposed');
   }
   function render(mode, read) {
-    if (mode !== 0 && mode !== 1) throw new Error('Unknown render mode');
-    const op = step(events[mode]);
+    if (!Number.isInteger(mode) || !renderMode[mode]) throw new Error('Unknown render mode');
+    const op = step(renderMode[mode]);
     if (op === 'ignore') return;
     if (op === 'reject') throw new Error('Full render requires explicit resynchronization');
     if (op === 'fail') throw new Error('Premature render');
