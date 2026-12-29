@@ -29,7 +29,7 @@ test "browser workspace: demo navigation, readable text and theme contrast work 
             \\const nav = document.querySelector('nav[aria-label="Demo pages"]');
             \\assert.ok(nav, 'Demo pages nav not found');
             \\const links = Array.from(nav.querySelectorAll('a')).map(a => a.textContent.trim());
-            \\for (const name of ['Showcase', 'Basics', 'Source']) {
+            \\for (const name of ['Showcase', 'Basics', 'Source', 'Charts']) {
             \\  assert.ok(links.some(l => l.includes(name)), 'Nav missing link: ' + name);
             \\}
             \\assert.ok(document.documentElement.scrollWidth <= window.innerWidth, 'Page overflow');
