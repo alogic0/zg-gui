@@ -58,3 +58,28 @@ starts at the first eligible control and backward navigation at the last.
 unrelated or modified keys, and editing targets. Both functions ignore
 keys during composition, events already prevented by another handler,
 and empty, invalid UTF-8 or oversized keys. The key limit is 64 bytes.
+
+## Dialog focus
+
+`gui.browser.Dialog.decide` takes an `Observation` for a single trap.
+The host keeps a separate opener handle for each trap. It supplies
+`.has_items` and the active element's `.current` position among eligible
+controls. When opening an empty dialog the command is `.container`.
+Otherwise it is `.first`.
+
+```zig
+const action = gui.browser.Dialog.decide(.{
+    .event = .key,
+    .key = .{ .key = "Tab", .shift = true },
+    .current = .first,
+    .has_items = true,
+});
+// action == .last
+```
+
+Tab and Shift+Tab wrap at the boundaries. Escape requests dismissal
+through the active dialog's close control or a bubbling `dialog-close`
+event. The application controls whether it closes. A `.focus_in`
+observation can request `.remember` for an outside trigger. On `.close`
+the host checks that the opener is connected, visible and enabled in its
+root. Zig then requests `.restore` or `.forget`.

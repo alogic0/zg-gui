@@ -15,6 +15,10 @@ async function loadBehavior() {
 }
 
 const behavior = await loadBehavior().catch(error => ({ error }));
+// Numeric tags mirror gui.browser.Dialog. Each call returns one finite effect.
+const dialogEvent = { open: 0, focusIn: 1, key: 2, close: 3 };
+const dialogPosition = { outside: 0, first: 1, last: 2, single: 3, inside: 4 };
+const dialogCommand = ['native', 'first', 'last', 'container', 'dismiss', 'remember', 'restore', 'forget'];
 const encoder = new TextEncoder();
 function write(buffer, text) {
   const { read, written } = encoder.encodeInto(text, buffer);
@@ -379,68 +383,68 @@ export function createDomHost({ root, onStructure = () => {}, onPatch = () => {}
     }
   }
 
-  let previousActiveElement = null;
+  // Dialog decisions never store browser handles. Nested traps have separate openers.
+  const openers = new WeakMap();
+  const trapSelector = '[data-trap-focus="true"], dialog[open]';
 
   function eligible(el) {
     return el instanceof window.HTMLElement && !el.matches(':disabled,[disabled],[aria-disabled=true]') &&
       !el.closest('[hidden],[inert]') && el.checkVisibility({ visibilityProperty: true });
   }
 
-  function getFocusableElements(container) {
-    const selector = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
-    return Array.from(container.querySelectorAll(selector)).filter(el => {
-      return el instanceof window.HTMLElement && !el.hidden && !el.closest('[hidden]') && el.style.display !== 'none' && el.style.visibility !== 'hidden';
-    });
+  function remember(trap, related) {
+    const outside = related instanceof window.HTMLElement && root.contains(related) && !trap.contains(related);
+    const facts = openers.has(trap) << 1 | outside << 3;
+    if (dialogCommand[api.dialog(dialogEvent.focusIn, 0, facts, 0, 0)] === 'remember') openers.set(trap, related);
+  }
+
+  function release(trap) {
+    const opener = openers.get(trap);
+    const available = opener?.isConnected && root.contains(opener) && eligible(opener);
+    const decision = api.dialog(dialogEvent.close, 0, openers.has(trap) << 1 | available << 2, 0, 0);
+    openers.delete(trap);
+    if (dialogCommand[decision] === 'restore' && available) opener.focus({ preventScroll: true });
+  }
+
+  function focusTrap(trap, event, length = 0, flags = 0) {
+    const focusable = 'a[href], button, input, select, textarea, [tabindex], [contenteditable=true]';
+    const items = [...trap.querySelectorAll(focusable)].filter(el => el.tabIndex >= 0 && eligible(el));
+    const active = document.activeElement;
+    const pos = dialogPosition;
+    const position = active === items[0] ? (items.length === 1 ? pos.single : pos.first) :
+      active === items.at(-1) ? pos.last : items.includes(active) ? pos.inside : pos.outside;
+    const kind = event ? dialogEvent.key : dialogEvent.open;
+    const decision = dialogCommand[api.dialog(kind, position, Number(items.length > 0), length, flags)];
+    if (!['first', 'last', 'container', 'dismiss'].includes(decision)) return false;
+    event?.preventDefault();
+    if (!event) remember(trap, active);
+    if (decision === 'dismiss') {
+      const close = [...trap.querySelectorAll('[data-close-dialog], button[aria-label*="close" i], button.close')]
+        .find(el => el.closest(trapSelector) === trap && eligible(el));
+      if (close) close.click();
+      else trap.dispatchEvent(new window.CustomEvent('dialog-close', { bubbles: true }));
+      if (!trap.isConnected || !trap.matches(trapSelector) || !eligible(trap)) release(trap);
+    } else if (decision === 'container') {
+      if (!trap.hasAttribute('tabindex')) trap.tabIndex = -1;
+      trap.focus({ preventScroll: true });
+    } else {
+      (decision === 'first' ? items[0] : items.at(-1))?.focus({ preventScroll: true });
+    }
+    return true;
   }
 
   function handleKeyDown(event) {
-    if (!event || !event.key) return;
-
-    // 1. Focus trapping inside active modal/dialog
-    const activeTrap = root.querySelector('[data-trap-focus="true"], dialog[open]');
-    if (activeTrap && !activeTrap.hidden && !activeTrap.closest('[hidden]')) {
-      if (event.key === 'Tab') {
-        const focusables = getFocusableElements(activeTrap);
-        if (focusables.length > 0) {
-          const first = focusables[0];
-          const last = focusables[focusables.length - 1];
-          const current = document.activeElement;
-          if (event.shiftKey) {
-            if (current === first || !activeTrap.contains(current)) {
-              event.preventDefault();
-              last.focus();
-              return;
-            }
-          } else {
-            if (current === last || !activeTrap.contains(current)) {
-              event.preventDefault();
-              first.focus();
-              return;
-            }
-          }
-        }
-      } else if (event.key === 'Escape') {
-        event.preventDefault();
-        const closeBtn = activeTrap.querySelector('[data-close-dialog], button[aria-label*="close" i], button.close');
-        if (closeBtn instanceof window.HTMLElement) {
-          closeBtn.click();
-        } else {
-          activeTrap.dispatchEvent(new window.CustomEvent('dialog-close', { bubbles: true }));
-        }
-        if (previousActiveElement instanceof window.HTMLElement && previousActiveElement.isConnected) {
-          previousActiveElement.focus({ preventScroll: true });
-          previousActiveElement = null;
-        }
-        return;
-      }
-    }
-
+    if (!event.key) return;
     const target = root.contains(document.activeElement) ? document.activeElement : event.target;
     const editing = el => el instanceof window.HTMLElement &&
       (el.isContentEditable || el.matches('textarea, select, input:not([type=button],[type=submit],[type=reset],[type=checkbox],[type=radio])'));
     const flags = keyFlags(event, editing(target) || editing(event.target));
     const length = write(behavior.key, event.key);
     if (length <= 0) return;
+    const nearest = target?.closest?.(trapSelector);
+    const trap = nearest && root.contains(nearest) && eligible(nearest) ? nearest :
+      [...root.querySelectorAll(trapSelector)].findLast(eligible);
+    if (trap && focusTrap(trap, event, length, flags)) return;
     const group = target?.closest?.('[data-roving-tabindex]');
     if (group && root.contains(group)) {
       const items = [...group.querySelectorAll('[role="tab"], [role="menuitem"], button, [data-roving-item]')]
@@ -454,7 +458,7 @@ export function createDomHost({ root, onStructure = () => {}, onPatch = () => {}
         return;
       }
     }
-    for (const candidate of root.querySelectorAll('[data-hotkey]')) {
+    for (const candidate of (trap ?? root).querySelectorAll('[data-hotkey]')) {
       const size = write(behavior.text, candidate.dataset.hotkey);
       if (api.matches(length, flags, size) !== 1 || !eligible(candidate)) continue;
       event.preventDefault();
@@ -464,16 +468,8 @@ export function createDomHost({ root, onStructure = () => {}, onPatch = () => {}
   }
 
   function handleFocusIn(event) {
-    const target = event.target;
-    if (!target) return;
-    const activeTrap = root.querySelector('[data-trap-focus="true"], dialog[open]');
-    if (activeTrap && !activeTrap.hidden && !activeTrap.closest('[hidden]')) {
-      if (activeTrap.contains(target)) {
-        if (!previousActiveElement && event.relatedTarget && root.contains(event.relatedTarget) && !activeTrap.contains(event.relatedTarget)) {
-          previousActiveElement = event.relatedTarget;
-        }
-      }
-    }
+    const trap = event.target.closest?.(trapSelector);
+    if (trap && root.contains(trap)) remember(trap, event.relatedTarget);
   }
 
   root.addEventListener('blur', handleControlBlur, { capture: true });
@@ -838,16 +834,6 @@ export function createDomHost({ root, onStructure = () => {}, onPatch = () => {}
         if (attribute === "data-select-value" || attribute === "data-select-values" || (attribute === "value" && target instanceof window.HTMLOptionElement)) applySelectValues(target);
         if (attribute === "data-style-vars") applyDeclaredStyles(target);
         if (attribute === "data-observe-size") applyObservedSizes(target);
-        if (attribute === "data-trap-focus" && fields[3] === "true") {
-          previousActiveElement = document.activeElement;
-          const focusables = getFocusableElements(target);
-          if (focusables.length > 0) {
-            focusables[0].focus({ preventScroll: true });
-          } else if (target instanceof window.HTMLElement) {
-            target.setAttribute('tabindex', '-1');
-            target.focus({ preventScroll: true });
-          }
-        }
       } else if (operation === "R" && fields.length === 3) {
         if (attribute === "data-style-vars") {
           for (const declaration of (target.getAttribute(attribute) || '').split(';')) {
@@ -859,14 +845,13 @@ export function createDomHost({ root, onStructure = () => {}, onPatch = () => {}
         }
         target.removeAttribute(attribute);
         if (attribute === "value" && target instanceof window.HTMLOptionElement) applySelectValues(target);
-        if (attribute === "data-trap-focus") {
-          if (previousActiveElement instanceof window.HTMLElement && previousActiveElement.isConnected) {
-            previousActiveElement.focus({ preventScroll: true });
-            previousActiveElement = null;
-          }
-        }
       } else {
         throw new Error(`Unknown or malformed Zig patch operation: ${line}`);
+      }
+      if (attribute === 'data-trap-focus' || attribute === 'hidden') {
+        if (!target.matches(trapSelector) || !eligible(target)) {
+          if (openers.has(target)) release(target);
+        } else if (!openers.has(target)) focusTrap(target);
       }
     }
     if (patchTextFocus?.isConnected && !patchTextFocus.closest('[hidden]')) {

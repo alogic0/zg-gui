@@ -2,8 +2,10 @@
 const std = @import("std");
 const Html = @import("html.zig").Writer;
 pub const Keyboard = @import("browser_keyboard.zig").Keyboard;
+pub const Dialog = @import("browser_dialog.zig").Dialog;
 test {
     _ = Keyboard;
+    _ = Dialog;
 }
 pub const FocusMode = @import("patch.zig").FocusMode;
 pub const Scheme = enum { light, dark };

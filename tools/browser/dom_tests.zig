@@ -1186,3 +1186,91 @@ test "browser dom: roving navigation skips unavailable items and respects the de
         \\dom.dispose(); root.remove();
     );
 }
+
+test "browser dom: nested dialog traps wrap Tab and restore each opener independently" {
+    var guard = try Harness.getSession(std.testing.allocator, std.testing.io);
+    defer guard.deinit();
+    try guard.goto("/dom.js");
+    try guard.evalCheck(
+        \\const { createDomHost } = await import('/dom.js');
+        \\const root = document.createElement('main'); document.body.append(root);
+        \\const dom = createDomHost({ root });
+        \\dom.initialize(`
+        \\  <button id="open">Open</button>
+        \\  <button id="alternate">Alternate</button>
+        \\  <section data-node-id="1" hidden>
+        \\    <button id="nested">Open inner</button>
+        \\    <button id="outer-close" data-close-dialog>Close outer</button>
+        \\    <section data-node-id="2" hidden>
+        \\      <button disabled>Disabled</button>
+        \\      <input id="field">
+        \\      <button id="inner-close" data-close-dialog>Close inner</button>
+        \\      <button hidden>Hidden</button>
+        \\    </section>
+        \\  </section>
+        \\`);
+        \\const show = id => dom.applyPatchStream('R\t' + id + '\thidden\nA\t' + id + '\tdata-trap-focus\ttrue\n');
+        \\const hide = id => dom.applyPatchStream('A\t' + id + '\thidden\t\nR\t' + id + '\tdata-trap-focus\n');
+        \\const key = (key, options = {}, canceled = false) => {
+        \\  const event = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true, ...options });
+        \\  if (canceled) event.preventDefault();
+        \\  document.activeElement.dispatchEvent(event);
+        \\  return event.defaultPrevented;
+        \\};
+        \\const opener = root.querySelector('#open'), alternate = root.querySelector('#alternate');
+        \\const nested = root.querySelector('#nested'), field = root.querySelector('#field');
+        \\const close = root.querySelector('#inner-close');
+        \\const closed = [];
+        \\root.querySelector('#outer-close').onclick = () => { closed.push(1); hide(1); };
+        \\close.onclick = () => { closed.push(2); hide(2); };
+        \\opener.focus(); show(1);
+        \\assert.equal(document.activeElement, nested);
+        \\show(2);
+        \\assert.equal(document.activeElement, field);
+        \\assert.ok(key('Tab', { shiftKey: true }));
+        \\assert.equal(document.activeElement, close);
+        \\assert.ok(key('Tab'));
+        \\assert.equal(document.activeElement, field);
+        \\assert.ok(!key('Escape', { isComposing: true }));
+        \\key('Escape', {}, true);
+        \\assert.deepEqual(closed, []);
+        \\assert.ok(key('Escape'));
+        \\assert.deepEqual(closed, [2]);
+        \\assert.equal(document.activeElement, nested);
+        \\assert.ok(key('Escape'));
+        \\assert.deepEqual(closed, [2, 1]);
+        \\assert.equal(document.activeElement, opener);
+        \\alternate.focus(); show(1); hide(1);
+        \\assert.equal(document.activeElement, alternate);
+        \\dom.dispose(); root.remove();
+    );
+}
+
+test "browser dom: dialog without a close button reports dismissal and forgets detached openers" {
+    var guard = try Harness.getSession(std.testing.allocator, std.testing.io);
+    defer guard.deinit();
+    try guard.goto("/dom.js");
+    try guard.evalCheck(
+        \\const { createDomHost } = await import('/dom.js');
+        \\const root = document.createElement('main'); document.body.append(root);
+        \\const dom = createDomHost({ root });
+        \\dom.initialize('<button data-node-id="1">Open</button><section hidden data-node-id="2"><input></section>');
+        \\const opener = root.firstElementChild, input = root.querySelector('input');
+        \\opener.focus();
+        \\dom.applyPatchStream('R\t2\thidden\nA\t2\tdata-trap-focus\ttrue\nD\t1\n');
+        \\assert.equal(document.activeElement, input);
+        \\assert.ok(!opener.isConnected);
+        \\let dismissals = 0, restored = false;
+        \\opener.focus = () => { restored = true; };
+        \\root.lastElementChild.addEventListener('dialog-close', () => {
+        \\  dismissals++;
+        \\  dom.applyPatchStream('A\t2\thidden\t\nR\t2\tdata-trap-focus\n');
+        \\});
+        \\const escape = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true });
+        \\input.dispatchEvent(escape);
+        \\assert.ok(escape.defaultPrevented);
+        \\assert.equal(dismissals, 1);
+        \\assert.equal(restored, false);
+        \\dom.dispose(); root.remove();
+    );
+}
