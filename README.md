@@ -11,6 +11,7 @@ keep their DOM identity across updates and reordering.
 [Basics](https://alogic0.github.io/zg-gui/basics.html) ·
 [Charts](https://alogic0.github.io/zg-gui/charts.html) ·
 [Diagrams](https://alogic0.github.io/zg-gui/diagrams.html) ·
+[Startup](https://alogic0.github.io/zg-gui/startup.html) ·
 [Source walkthrough](https://alogic0.github.io/zg-gui/source.html)
 
 ![Fieldwork: the zg-gui project workspace](docs/images/workspace-desktop.png)
@@ -36,16 +37,19 @@ Fieldwork is a complete, synthetic project workspace. Edit task names and notes,
 change status and priority, assign teammates, search, filter, sort, reorder, add
 and delete tasks. Progress, an SVG status chart, and recent activity update from
 the same Zig state. Light/dark themes and a responsive layout work on desktop
-and mobile. Use **A− / A+** in the top bar to adjust text size from 80% to 140%.
+and mobile. Use **A− / A+** by the project title to scale workspace text
+from 80% to 140%. The site navigation stays in place.
 The three overview cards share one compiled template component.
 
 No account, backend, external assets, or runtime npm dependencies. Workspace
 changes survive page navigation and reloads within the same browser tab.
-**Reset demo** restores the sample. Your theme preference is saved across
-Showcase, Basics and Source. The example holds up to 24 tasks. Open **How this demo works** for a quick explanation and a
-source walkthrough. Use the shared **Showcase / Basics / Source / Charts** navigation
-on any screen size. The introductory **/basics.html** demo includes guided
-experiments for live inputs, retained rows and independent component choices.
+**Reset demo** restores the sample. The example holds up to 24 tasks.
+Open **How this demo works** for a quick explanation and a source walkthrough.
+
+The shared header works before WebAssembly starts and keeps your theme across
+pages. Try **Basics** for guided experiments with inputs, retained rows and
+independent component choices. In **Startup**, expand **How this example
+starts** to see how the same controls load from a manifest.
 
 ## A template, a typed view, a small host
 
@@ -86,6 +90,7 @@ for the two-source example. Core-only builds keep the engine dependency unused.
 
 | File | Responsibility |
 | --- | --- |
+| [site.zig](examples/site.zig) | Static navigation for all example pages |
 | [workspace.zig](examples/workspace.zig) | Owned state, validation, view derivation, actions, ABI, native tests |
 | [workspace.gui.html](examples/workspace.gui.html) | Workspace layout, forms, keyed task and activity lists |
 | [workspace-metric.gui.html](examples/workspace-metric.gui.html) | Reusable summary card and SVG status chart |
