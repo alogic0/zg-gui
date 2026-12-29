@@ -1,0 +1,43 @@
+name: Prepare Zig and Chrome
+description: Install verified toolchains for native and hosted browser checks
+runs:
+  using: composite
+  steps:
+    - name: Install Zig
+      shell: bash
+      working-directory: ${{ runner.temp }}
+      run: |
+        version=0.17.1
+        archive="zig-x86_64-linux-$version.tar.xz"
+        curl -fsSL --retry 3 "https://pkg.hexops.org/zig/$archive" -o zig.tar.xz ||
+          curl -fsSL --retry 3 "https://ziglang.org/download/$version/$archive" -o zig.tar.xz
+        echo '3581863e3cbcfd0fce0efc682ce7e9e93da96668a977791d356a26d2a7e9b17a  zig.tar.xz' | sha256sum -c -
+        tar -xJf zig.tar.xz
+        echo "$RUNNER_TEMP/zig-x86_64-linux-$version" >> "$GITHUB_PATH"
+
+    - name: Install Chrome for Testing
+      shell: bash
+      working-directory: ${{ runner.temp }}
+      run: |
+        version=159.0.8154.112
+        curl -fsSL --retry 3 "https://storage.googleapis.com/chrome-for-testing-public/$version/linux64/chrome-linux64.zip" -o chrome.zip
+        # Verify and unpack in a root-owned directory outside the checkout.
+        sudo install -d -m 0755 /opt/zg-gui-cft
+        sudo install -m 0644 chrome.zip /opt/zg-gui-cft/chrome.zip
+        cd /opt/zg-gui-cft
+        echo '6b10f4a9d82f26bff4c2ad4884f3ff955245de7cd8c9ec0745eee485fdd2f4eb  chrome.zip' | sha256sum -c -
+        sudo unzip -q chrome.zip
+        ./chrome-linux64/chrome --version
+        # Ubuntu's Chrome profile covers only its packaged executable.
+        # Allow the pinned binary to create its own sandbox on this runner.
+        if [[ $(sysctl -n kernel.apparmor_restrict_unprivileged_userns) == 1 ]]; then
+          sudo apparmor_parser -r <<'PROFILE'
+        abi <abi/4.0>,
+        profile zg-gui-cft /opt/zg-gui-cft/chrome-linux64/chrome flags=(unconfined) {
+          userns,
+        }
+        PROFILE
+        fi
+        # Surface launch errors directly before starting the CDP suite.
+        timeout 30 ./chrome-linux64/chrome --headless=new --no-first-run \
+          --disable-background-networking --user-data-dir="$(mktemp -d)" --dump-dom about:blank

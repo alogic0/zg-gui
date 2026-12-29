@@ -7,6 +7,12 @@ host applies precise DOM updates and forwards declared events.
 **Small updates. Steady controls.** Keyed rows, editable forms, and focused inputs
 keep their DOM identity across updates and reordering.
 
+[Try the live workspace](https://alogic0.github.io/zg-gui/) ·
+[Basics](https://alogic0.github.io/zg-gui/basics.html) ·
+[Charts](https://alogic0.github.io/zg-gui/charts.html) ·
+[Diagrams](https://alogic0.github.io/zg-gui/diagrams.html) ·
+[Source walkthrough](https://alogic0.github.io/zg-gui/source.html)
+
 ![Fieldwork: the zg-gui project workspace](docs/images/workspace-desktop.png)
 
 [Watch the interaction demo](docs/images/workspace-demo.webm) ·
@@ -37,7 +43,7 @@ No account, backend, external assets, or runtime npm dependencies. Workspace
 changes survive page navigation and reloads within the same browser tab.
 **Reset demo** restores the sample. Your theme preference is saved across
 Showcase, Basics and Source. The example holds up to 24 tasks. Open **How this demo works** for a quick explanation and a
-source walkthrough. Use the shared **Showcase / Basics / Source** navigation
+source walkthrough. Use the shared **Showcase / Basics / Source / Charts** navigation
 on any screen size. The introductory **/basics.html** demo includes guided
 experiments for live inputs, retained rows and independent component choices.
 

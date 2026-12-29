@@ -8,6 +8,11 @@ on:
 permissions:
   contents: read
 
+# Serialize releases through live verification without interrupting a deploy.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref == 'refs/heads/main' && github.ref || github.run_id }}
+  cancel-in-progress: false
+
 jobs:
   verify:
     name: Architecture, native and browser tests
@@ -18,50 +23,32 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Install Zig
-        working-directory: ${{ runner.temp }}
-        run: |
-          version=0.17.1
-          archive="zig-x86_64-linux-$version.tar.xz"
-          curl -fsSL --retry 3 "https://pkg.hexops.org/zig/$archive" -o zig.tar.xz ||
-            curl -fsSL --retry 3 "https://ziglang.org/download/$version/$archive" -o zig.tar.xz
-          echo '3581863e3cbcfd0fce0efc682ce7e9e93da96668a977791d356a26d2a7e9b17a  zig.tar.xz' | sha256sum -c -
-          tar -xJf zig.tar.xz
-          echo "$RUNNER_TEMP/zig-x86_64-linux-$version" >> "$GITHUB_PATH"
+      - uses: ./.github/actions/setup
 
       - name: Check architecture
         run: |
           test "$(zig version)" = "$(cat .zigversion)"
           zig build check-architecture -j2 --summary line
 
-      - name: Install Chrome for Testing
-        working-directory: ${{ runner.temp }}
-        run: |
-          version=159.0.8154.112
-          curl -fsSL --retry 3 "https://storage.googleapis.com/chrome-for-testing-public/$version/linux64/chrome-linux64.zip" -o chrome.zip
-          # Verify and unpack in a root-owned directory outside the checkout.
-          sudo install -d -m 0755 /opt/zg-gui-cft
-          sudo install -m 0644 chrome.zip /opt/zg-gui-cft/chrome.zip
-          cd /opt/zg-gui-cft
-          echo '6b10f4a9d82f26bff4c2ad4884f3ff955245de7cd8c9ec0745eee485fdd2f4eb  chrome.zip' | sha256sum -c -
-          sudo unzip -q chrome.zip
-          ./chrome-linux64/chrome --version
-          # Ubuntu's Chrome profile covers only its packaged executable.
-          # Allow the pinned binary to create its own sandbox on this runner.
-          if [[ $(sysctl -n kernel.apparmor_restrict_unprivileged_userns) == 1 ]]; then
-            sudo apparmor_parser -r <<'PROFILE'
-          abi <abi/4.0>,
-          profile zg-gui-cft /opt/zg-gui-cft/chrome-linux64/chrome flags=(unconfined) {
-            userns,
-          }
-          PROFILE
-          fi
-          # Surface launch errors directly before starting the CDP suite.
-          timeout 30 ./chrome-linux64/chrome --headless=new --no-first-run \
-            --disable-background-networking --user-data-dir="$(mktemp -d)" --dump-dom about:blank
-
       - name: Run native and browser regression tests
-        run: zig build test-all -j2 --summary line -Dtest-browser-path=/opt/zg-gui-cft/chrome-linux64/chrome
+        run: zig build test-all -Ddiagrams=true -j2 --summary line -Dtest-browser-path=/opt/zg-gui-cft/chrome-linux64/chrome
+
+      - name: Verify the Pages artifact on a project subpath
+        run: |
+          cp -R zig-out/share/licenses zig-out/web/licenses
+          printf '%s\n' "$GITHUB_SHA" > zig-out/web/revision.txt
+          zig-out/bin/serve --port 4180 --root zig-out/web &
+          server=$!
+          trap 'kill "$server" 2>/dev/null || true' EXIT
+          curl -fsS --retry 5 --retry-connrefused http://127.0.0.1:4180/web/revision.txt
+          zig build test-pages -Dtest-browser-path=/opt/zg-gui-cft/chrome-linux64/chrome -- \
+            http://127.0.0.1:4180/web/ "$GITHUB_SHA"
+
+      - name: Upload the verified site
+        if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+        uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
+        with:
+          path: zig-out/web
 
       - name: Report example sizes and snapshot timings
         continue-on-error: true
@@ -75,3 +62,38 @@ jobs:
             zig build bench -j2 2>&1 | sed -n '/^ Benchmark: /,$p'
             echo '~~~'
           } | tee -a "$GITHUB_STEP_SUMMARY"
+
+  deploy:
+    name: Deploy GitHub Pages
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    needs: verify
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    outputs:
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
+
+  live:
+    name: Verify deployed examples with zig-cdp
+    needs: deploy
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - name: Check the live revision and interactions
+        env:
+          SITE: ${{ needs.deploy.outputs.url }}
+        run: |
+          zig build test-pages -Dtest-browser-path=/opt/zg-gui-cft/chrome-linux64/chrome -- \
+            "${SITE%/}/" "$GITHUB_SHA"

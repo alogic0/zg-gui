@@ -144,10 +144,31 @@ application acceptance.
 
 ## Static hosting
 
-`zig build` installs a self-contained site in `zig-out/web`, including the WASM
-modules, host, styles, icon sprites, basics example, source walkthrough, and
-source downloads. Serve that directory locally with `npm run dev` or upload its
-contents to a static host configured for the intended repository/site.
+The [live workspace](https://alogic0.github.io/zg-gui/) runs from a static
+GitHub Pages artifact. Under Settings → Pages, select GitHub Actions as the
+source. Allow only the `main` branch in the `github-pages` environment.
 
-No repository remote or public deployment destination is configured in this
-checkout, so the showcase is prepared locally without a fabricated live URL.
+[Framework checks](../.github/workflows/ci.yml) builds the examples with
+diagrams enabled, runs architecture, native and browser checks and tests
+the published layout under a local subpath. On pushes and manual runs on
+`main`, it uploads `zig-out/web` with dependency licenses and `revision.txt`.
+Only the deployment job has Pages write and OIDC permissions. A separate
+job checks the live URL and commit in a fresh Chrome profile.
+
+To exercise the same examples locally, run `zig build serve -Ddiagrams=true`
+and use a second terminal. The preview server maps the site under `/web/`.
+
+```sh
+zig build test-pages -- http://127.0.0.1:4180/web/
+zig build test-pages -- https://alogic0.github.io/zg-gui/
+```
+
+Pass the expected commit as a second argument to reject a stale deployment.
+The check edits synthetic tasks, verifies retained focus and reload behavior,
+checks a 390 px viewport, exercises controls and charts, renders and downloads
+an SVG, downloads Zig source and loads the shared startup example.
+
+A failed live check leaves the published site in place. Check the failing
+URL and revision before rerunning the job. To roll back a code change,
+revert it on `main` and let the checks publish the corrected build. The
+tag `archive/gh-pages-35ffbf5` preserves the last branch-published snapshot.
