@@ -18,3 +18,10 @@ version and restoring the original reproduced both files byte for byte.
 `zig build check-architecture` passed. In `tests/browser_assets`, the package
 test passed with a fresh global cache and `zig build test --system` pointed
 at a directory containing only the HTML tokenizer.
+
+The updater has its own build under `tools/version` to keep the pin out of
+the framework dependency graph. The same consumer test passed with a warm
+global cache and the pre-existing package directory, without the new tool.
+With a warm cache, Zig 0.17.1 can still panic on a tokenizer-only
+`--system` directory. This also occurred on the original `a1df9b3` build.
+Keep the existing optional dependency packages in warm offline environments.

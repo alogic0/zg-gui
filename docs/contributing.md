@@ -40,8 +40,11 @@ the current version. CI fails if the private `package.json` version differs
 from `build.zig.zon`. To change both, run `zig build version -- set X.Y.Z`
 with the intended numeric release and commit both manifests together.
 The [configuration](../versions.zon) lists the exact fields to update.
-Asset revisions and dependency pins are independent. The updater is a lazy
-development dependency used only in a direct framework build.
+Asset revisions and dependency pins are independent. Only the explicit
+version command starts the [release tool build](../tools/version/build.zig.zon).
+Run it online once to populate `tools/version/zig-pkg` before using the
+version command with `--system`. Consumer builds never require that cache.
+List new tools in `build.zig.zon` so package releases contain their sources.
 
 ## CI checks
 
