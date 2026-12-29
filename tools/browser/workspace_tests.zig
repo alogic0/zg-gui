@@ -230,6 +230,26 @@ test "browser workspace: control graphics scale within padded targets at every l
     );
 }
 
+test "browser workspace: entry, modules and Wasm load one revision under a subpath" {
+    var guard = try Harness.getSession(std.testing.allocator, std.testing.io);
+    defer guard.deinit();
+    try openWorkspace(&guard);
+    try guard.evalCheck(
+        \\const assets = performance.getEntriesByType('resource').map(r => new URL(r.name));
+        \\const expected = ['workspace.js','workspace-session.js','workspace-inspector.js','workspace.wasm','workspace.css'];
+        \\const versions = new Set();
+        \\for (const file of expected) {
+        \\  const matches = assets.filter(url => url.pathname === '/web/' + file);
+        \\  assert.equal(matches.length, 1, file);
+        \\  const version = matches[0].searchParams.get('v');
+        \\  assert.match(version, /^[0-9a-f]+$/);
+        \\  versions.add(version);
+        \\}
+        \\assert.equal(versions.size, 1);
+        \\assert.ok(sessionStorage.getItem('zg-gui.workspace.session:/web/'));
+    );
+}
+
 test "browser workspace: row edits, notes and view state survive page navigation and reload" {
     var guard = try Harness.getSession(std.testing.allocator, std.testing.io);
     defer guard.deinit();

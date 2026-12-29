@@ -9,7 +9,13 @@
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
   <script src="demo-theme.js"></script>
   <link rel="stylesheet" href="demo-shared.css">
-  <link rel="stylesheet" href="workspace.css">
+  <link rel="stylesheet" href="workspace.css?v=@workspace@">
+  <script type="importmap">
+    {"imports":{
+      "./workspace-inspector.js":"./workspace-inspector.js?v=@workspace@",
+      "./workspace-session.js":"./workspace-session.js?v=@workspace@"
+    }}
+  </script>
 </head>
 <body>
   <div id="app" aria-busy="true" data-start-error="The workspace could not start. Reload to try again, or check that WebAssembly is enabled."><div class="loading-state"><span class="brand-mark">f.</span><h1>Opening your workspace</h1><p>A little structure. More room to create.</p></div></div>
@@ -42,6 +48,6 @@
     </div>
   </section>
   <noscript>This interactive workspace needs JavaScript and WebAssembly enabled.</noscript>
-  <script type="module" src="workspace.js"></script>
+  <script type="module" src="workspace.js?v=@workspace@" data-workspace-wasm="workspace.wasm?v=@workspace@"></script>
 </body>
 </html>

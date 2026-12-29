@@ -41,9 +41,24 @@ fn installPages(b: *std.Build, comptime options: Options) void {
         const head, const body = std.mem.cut(u8, @embedFile(path), "<body>") orelse
             @panic("Missing <body> in " ++ path);
         const nav = comptime header(page, options);
-        const document = files.add(path, b.fmt("{s}<body>\n{s}{s}", .{ head, nav, body }));
+        const html = b.fmt("{s}<body>\n{s}{s}", .{ head, nav, body });
+        const document = files.add(path, if (page == .index) workspacePage(b, html) else html);
         b.getInstallStep().dependOn(&b.addInstallFile(document, path).step);
     }
+}
+
+// A cached module can call exports from a different version of the Wasm.
+// Give the entry, imports and Wasm one version without changing the base
+// directory used as the tab's storage key.
+fn workspacePage(b: *std.Build, html: []const u8) []const u8 {
+    var version = std.hash.Wyhash.init(0);
+    version.update(html);
+    inline for (.{
+        "workspace.zig",            "workspace.gui.html", "workspace-metric.gui.html",
+        "inspector.zig",            "web/workspace.js",   "web/workspace-inspector.js",
+        "web/workspace-session.js", "web/workspace.css",
+    }) |path| version.update(@embedFile(path));
+    return std.mem.replaceOwned(u8, b.allocator, html, "@workspace@", b.fmt("{x}", .{version.final()})) catch @panic("out of memory");
 }
 
 fn header(current: Page, options: Options) []const u8 {

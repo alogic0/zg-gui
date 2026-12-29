@@ -107,7 +107,7 @@ function connectRows(app, signal) {
 
 try {
   const app = await loadWorkspace({
-    root, url: './workspace.wasm',
+    root, url: document.querySelector('[data-workspace-wasm]').dataset.workspaceWasm,
     createPatchListener: wasm => connectInspector({ root, wasm, signal: navigation.signal }),
   });
   connectRows(app, navigation.signal);
