@@ -8,8 +8,10 @@ pub const Breakpoints = @import("browser_breakpoints.zig").Breakpoints;
 pub const Optimistic = @import("browser_optimistic.zig").Optimistic;
 pub const Lifecycle = @import("browser_lifecycle.zig").Lifecycle;
 pub const Navigation = @import("browser_navigation.zig").Navigation;
+pub const Hydration = @import("browser_hydration.zig").Hydration;
 test {
     _ = Keyboard;
+    _ = Hydration;
     _ = Navigation;
     _ = Lifecycle;
     _ = Optimistic;

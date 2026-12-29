@@ -16,6 +16,7 @@ pub const navigation_tests = @import("browser/navigation_tests.zig");
 pub const dispatch_tests = @import("browser/dispatch_tests.zig");
 pub const optimistic_tests = @import("browser/optimistic_tests.zig");
 pub const lifecycle_tests = @import("browser/lifecycle_tests.zig");
+pub const hydration_tests = @import("browser/hydration_tests.zig");
 pub const dom_tests = @import("browser/dom_tests.zig");
 pub const worker_tests = @import("browser/worker_tests.zig");
 pub const workspace_tests = @import("browser/workspace_tests.zig");

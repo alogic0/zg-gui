@@ -28,6 +28,7 @@
       {"name": "browser", "root": "src/browser.zig"},
       {"name": "browser-keyboard", "root": "src/browser_keyboard.zig"},
       {"name": "browser-dialog", "root": "src/browser_dialog.zig"},
+      {"name": "browser-hydration", "root": "src/browser_hydration.zig"},
       {"name": "browser-navigation", "root": "src/browser_navigation.zig"},
       {"name": "browser-lifecycle", "root": "src/browser_lifecycle.zig"},
       {"name": "browser-optimistic", "root": "src/browser_optimistic.zig"},

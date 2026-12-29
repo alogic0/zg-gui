@@ -239,42 +239,60 @@ export function createDomHost({ root, onStructure = () => {}, onPatch = () => {}
     }
   }
 
-  let intersectionObserver = null;
   const hydratedIslands = new WeakSet();
+  const registrations = new Map();
+  const canObserve = typeof window.IntersectionObserver === 'function';
+  const triggers = ['scan', 'intersecting', 'outside', 'idle', 'cancel'];
+  const commands = ['ignore', 'observe', 'schedule', 'activate', 'cancel'];
 
-  function activateIsland(island) {
-    if (hydratedIslands.has(island)) return;
-    hydratedIslands.add(island);
-    island.setAttribute('data-hydrated', 'true');
-    island.dispatchEvent(new window.CustomEvent('zg:hydrate', { bubbles: true, detail: { island } }));
+  function islandEvent(island, event, token) {
+    const old = registrations.get(island);
+    const mode = island.dataset.hydrate === 'visible' ? 1 : island.dataset.hydrate === 'idle' ? 2 : 0;
+    const flags = +(island.isConnected && root.contains(island)) |
+      (hydratedIslands.has(island) || island.dataset.hydrated === 'true') << 1 |
+      disposed << 2 | canObserve << 3 | (token !== undefined && old !== token) << 4;
+    const op = commands[api.hydration(triggers.indexOf(event), mode, old?.mode ?? 0, flags)];
+    if (!op) throw new Error('Invalid hydration command');
+    if (op === 'ignore') return;
+    if (old) {
+      registrations.delete(island);
+      old.cancel();
+    }
+    if (op === 'cancel') return;
+    if (op === 'activate') {
+      hydratedIslands.add(island);
+      island.dataset.hydrated = 'true';
+      island.dispatchEvent(new window.CustomEvent('zg:hydrate', { bubbles: true, detail: { island } }));
+      return;
+    }
+    // Bind callbacks to one registration, including after a same-mode remount.
+    const next = { mode };
+    const idle = () => islandEvent(island, 'idle', next);
+    if (op === 'observe') {
+      const observer = new window.IntersectionObserver(entries => {
+        for (const entry of entries) islandEvent(island, entry.isIntersecting ? 'intersecting' : 'outside', next);
+      }, { rootMargin: '100px' });
+      next.cancel = () => observer.unobserve(island);
+      observer.observe(island);
+    } else if (typeof window.requestIdleCallback === 'function') {
+      const id = window.requestIdleCallback(idle);
+      next.cancel = () => window.cancelIdleCallback?.(id);
+    } else {
+      const id = window.setTimeout(idle, 50);
+      next.cancel = () => window.clearTimeout(id);
+    }
+    registrations.set(island, next);
+  }
+
+  function releaseIslands(scope, childrenOnly = false) {
+    if (childrenOnly && !scope.childElementCount) return;
+    for (const island of registrations.keys())
+      if (scope === root || (scope.contains(island) && (!childrenOnly || scope !== island))) islandEvent(island, 'cancel');
   }
 
   function applyIslandHydration(scope) {
-    if (typeof window.IntersectionObserver === 'undefined') return;
-    const selector = '[data-hydrate]';
-    const islands = scope.matches?.(selector) ? [scope] : [];
-    islands.push(...scope.querySelectorAll(selector));
-    for (const island of islands) {
-      if (hydratedIslands.has(island) || island.getAttribute('data-hydrated') === 'true') continue;
-      const mode = island.getAttribute('data-hydrate');
-      if (mode === 'visible') {
-        if (!intersectionObserver) {
-          intersectionObserver = new window.IntersectionObserver((entries) => {
-            for (const entry of entries) {
-              if (entry.isIntersecting) {
-                const target = entry.target;
-                intersectionObserver.unobserve(target);
-                activateIsland(target);
-              }
-            }
-          }, { rootMargin: '100px' });
-        }
-        intersectionObserver.observe(island);
-      } else if (mode === 'idle') {
-        const scheduleIdle = window.requestIdleCallback || ((cb) => setTimeout(cb, 50));
-        scheduleIdle(() => activateIsland(island));
-      }
-    }
+    if (scope.matches?.('[data-hydrate]')) islandEvent(scope, 'scan');
+    for (const island of scope.querySelectorAll('[data-hydrate]')) islandEvent(island, 'scan');
   }
 
   const layoutElements = new Set();
@@ -533,6 +551,7 @@ export function createDomHost({ root, onStructure = () => {}, onPatch = () => {}
       return hydrate(html);
     }
     clearOptimistic();
+    releaseIslands(root);
     root.innerHTML = toText(html);
     nodes.rebuild();
     applySelectValues(root);
@@ -670,6 +689,7 @@ export function createDomHost({ root, onStructure = () => {}, onPatch = () => {}
       if (operation === "D" && fields.length === 2) {
         if (target === root || !target.parentElement) throw new Error("Zig remove patch needs an owned child subtree");
         const parent = target.parentElement;
+        releaseIslands(target);
         const transitionName = target.getAttribute("data-exit-transition");
         const reducedMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches;
         if (!transitionName || reducedMotion) {
@@ -709,6 +729,7 @@ export function createDomHost({ root, onStructure = () => {}, onPatch = () => {}
           continue;
         }
         if (operation === "T") {
+          releaseIslands(target, true);
           nodes.forgetChildren(target);
           target.textContent = localTimeLabel(fragment, { format: target.dataset.textFormat || 'plain' });
           if (target instanceof window.HTMLOptionElement) applySelectValues(target);
@@ -727,6 +748,7 @@ export function createDomHost({ root, onStructure = () => {}, onPatch = () => {}
               const exitingTarget = Array.from(exiting.keys()).find(n => n.getAttribute("data-node-id") === childId);
               if (exitingTarget && exitingTarget !== child) {
                 abortExit(exitingTarget);
+                applyIslandHydration(exitingTarget);
                 const tName = exitingTarget.getAttribute("data-exit-transition");
                 exitingTarget.classList.add("zg-enter", `${tName}-enter`);
                 if (typeof exitingTarget.offsetWidth === 'number') {
@@ -774,6 +796,7 @@ export function createDomHost({ root, onStructure = () => {}, onPatch = () => {}
             abortExit(exitingNode);
           }
         }
+        releaseIslands(target, true);
         nodes.forgetChildren(target);
         target.innerHTML = fragment;
         for (const child of target.children) nodes.add(child);
@@ -892,6 +915,7 @@ export function createDomHost({ root, onStructure = () => {}, onPatch = () => {}
       } else {
         throw new Error(`Unknown or malformed Zig patch operation: ${line}`);
       }
+      if (attribute === 'data-hydrate' || attribute === 'data-hydrated') islandEvent(target, 'scan');
       if (attribute === 'data-trap-focus' || attribute === 'hidden') {
         if (!target.matches(trapSelector) || !eligible(target)) {
           if (openers.has(target)) release(target);
@@ -922,10 +946,7 @@ export function createDomHost({ root, onStructure = () => {}, onPatch = () => {}
       resizeObserver = null;
       observedElements.clear();
     }
-    if (intersectionObserver) {
-      intersectionObserver.disconnect();
-      intersectionObserver = null;
-    }
+    releaseIslands(root);
     flipFirst.clear();
     layoutElements.clear();
     clearOptimistic();

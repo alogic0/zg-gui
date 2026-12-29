@@ -133,3 +133,7 @@ export fn navigationScroll(flags: u32, remembered: f64, stored: f64) u32 {
 export fn navigationTraverse(delta: f64) bool {
     return Navigation.canTraverse(delta);
 }
+
+export fn hydration(event: u32, mode: u32, pending: u32, flags: u32) i32 {
+    return gui.browser.Hydration.fromWire(.{ .event = event, .mode = mode, .pending = pending, .flags = flags });
+}
