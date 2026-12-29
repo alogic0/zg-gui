@@ -81,13 +81,20 @@ const Header = struct {
 fn workspace(page: *J.Page, header: *Header) !void {
     try page.wait("!!window.workspace && !!document.querySelector('#task-title')");
     try header.check(page);
+    try page.css("[data-inspector-toggle]").pressEnter();
+    try page.wait("document.querySelector('#dom-inspector')?.checkVisibility()");
     _ = try page.eval("window.originalInput = document.querySelector('#task-title'); void 0");
     try page.css("#task-title").fill("Check retained input");
     try page.wait(
         \\document.activeElement === window.originalInput &&
         \\document.querySelector('#task-title') === window.originalInput &&
-        \\document.querySelector('#tasks tbody').innerText.includes('Check retained input')
+        \\document.querySelector('#tasks tbody').innerText.includes('Check retained input') &&
+        \\!!document.querySelector('#dom-inspector [data-op="V"][data-target="' + originalInput.dataset.nodeId + '"]') &&
+        \\!document.querySelector('#dom-inspector').textContent.includes('Check retained input')
     );
+    try header.check(page);
+    try page.css("[data-inspector-close]").click();
+    try page.wait("document.querySelector('#dom-inspector').hidden && !document.querySelector('#app [data-inspected]')");
     try page.css("[aria-label='Increase font size']").click();
     try page.wait("document.querySelector('[aria-label=\"Font size\"]').textContent === '110%'");
     const theme = J.str(try page.eval("document.documentElement.dataset.theme"));
@@ -166,5 +173,5 @@ pub fn main(init: std.process.Init) !void {
         if (!std.mem.eql(u8, J.str(found), sha)) return error.DeploymentRevisionMismatch;
     }
     try examples(page, base);
-    std.debug.print("PASS: workspace, stable navigation at {any}px, basics, charts, diagrams, downloads and shared startup ({s})\n", .{ Header.widths, browser.version });
+    std.debug.print("PASS: workspace, DOM inspector, stable navigation at {any}px, basics, charts, diagrams, downloads and shared startup ({s})\n", .{ Header.widths, browser.version });
 }

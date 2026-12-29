@@ -358,7 +358,7 @@ test "browser workspace: capacity, mobile navigation, source links and static su
         \\assert.ok(addBtn?.disabled, 'Add task button should be disabled at capacity');
         \\
         \\// Check static source walkthrough files
-        \\for (const name of ['workspace.zig', 'workspace.gui.html', 'workspace-metric.gui.html', 'demo.zig', 'demo.gui.html']) {
+        \\for (const name of ['workspace.zig', 'inspector.zig', 'workspace.gui.html', 'workspace-metric.gui.html', 'demo.zig', 'demo.gui.html']) {
         \\  const res = await fetch('/web/source/' + name);
         \\  assert.equal(res.status, 200, 'Source file missing: ' + name);
         \\  const text = await res.text();
@@ -408,6 +408,139 @@ test "browser workspace: text zoom preserves the site header, edits and input fo
         \\for (let i = 0; i < 6; i++) dec.click();
         \\check('80%');
         \\assert.ok(dec.disabled && size() < base);
+    );
+}
+
+test "browser workspace: inspector follows retained controls and rows without exposing input" {
+    var guard = try Harness.getSession(std.testing.allocator, std.testing.io);
+    defer guard.deinit();
+    try guard.session.setDeviceMetrics(1366, 900);
+    try guard.goto("/web/index.html");
+    try guard.session.waitForFunction("window.workspace", 5000);
+    try guard.evalCheck(
+        \\const toggle = document.querySelector('[data-inspector-toggle]');
+        \\const panel = document.querySelector('#dom-inspector');
+        \\const pause = panel.querySelector('[data-inspector-pause]');
+        \\const list = panel.querySelector('[data-inspector-commands]');
+        \\const command = (op, node) => list.querySelector('[data-op="' + op + '"][data-target="' + node.dataset.nodeId + '"]');
+        \\const highlighted = () => document.querySelectorAll('#app [data-inspected]');
+        \\const frame = () => new Promise(requestAnimationFrame);
+        \\assert.ok(panel.hidden && !document.querySelector('#app').contains(panel));
+        \\toggle.click();
+        \\assert.ok(panel.checkVisibility());
+        \\assert.match(panel.querySelector('[data-inspector-summary]').textContent, /Full render/);
+        \\window.workspace.dispatch({action: 999});
+        \\assert.equal(list.children.length, 0);
+        \\assert.match(panel.querySelector('[data-inspector-summary]').textContent, /0 commands/);
+        \\const row = document.querySelector('#tasks tr[data-selected="true"]');
+        \\const previous = row.previousElementSibling;
+        \\const label = row.querySelector('.task-title > span');
+        \\const title = document.querySelector('#task-title');
+        \\title.focus({ preventScroll: true });
+        \\title.value = 'Private draft <&> 🧭';
+        \\title.setSelectionRange(4, 4);
+        \\title.dispatchEvent(new Event('input', { bubbles: true }));
+        \\await frame();
+        \\assert.equal(document.querySelector('#task-title'), title);
+        \\assert.equal(document.activeElement, title);
+        \\assert.equal(title.selectionStart, 4);
+        \\assert.equal(title.selectionEnd, 4);
+        \\assert.equal(label.textContent, title.value);
+        \\assert.ok(command('T', label) && command('V', title), 'Missing title targets');
+        \\assert.match(panel.querySelector('[data-inspector-summary]').textContent, /\d+\D+\d+/);
+        \\assert.ok(!panel.outerHTML.includes('Private draft'));
+        \\assert.ok(label.hasAttribute('data-inspected') && title.hasAttribute('data-inspected'));
+        \\command('T', label).click();
+        \\assert.equal(highlighted().length, 1);
+        \\assert.equal(highlighted()[0], label);
+        \\pause.click();
+        \\assert.equal(pause.getAttribute('aria-pressed'), 'true');
+        \\assert.equal(highlighted().length, 0);
+        \\const frozen = list.textContent;
+        \\document.querySelector('[title="Move task up"]').click();
+        \\await frame();
+        \\assert.ok(row.isConnected && row.nextElementSibling === previous);
+        \\assert.equal(list.textContent, frozen);
+        \\assert.equal(highlighted().length, 0);
+        \\pause.click();
+        \\await frame();
+        \\assert.equal(pause.getAttribute('aria-pressed'), 'false');
+        \\assert.ok(command('M', row) || command('M', previous), 'Missing retained row move');
+        \\assert.ok(!command('V', title) && highlighted().length > 0);
+        \\panel.querySelector('[data-inspector-close]').click();
+        \\assert.ok(panel.hidden);
+        \\assert.equal(highlighted().length, 0);
+        \\toggle.click();
+        \\await frame();
+        \\assert.ok(highlighted().length > 0);
+        \\document.querySelector('.detail-actions .danger').click();
+        \\assert.ok(!row.isConnected && command('D', row).disabled);
+        \\assert.ok(!panel.outerHTML.includes('Private draft'));
+        \\window.workspace.dispose();
+        \\assert.equal(highlighted().length, 0);
+    );
+}
+
+test "browser workspace: narrow inspector handles long reports, pause and keyboard dismissal" {
+    var guard = try Harness.getSession(std.testing.allocator, std.testing.io);
+    defer guard.deinit();
+    try guard.session.setDeviceMetrics(320, 568);
+    try guard.goto("/web/index.html");
+    try guard.session.waitForFunction("window.workspace", 5000);
+    try guard.evalCheck(
+        \\const panel = document.querySelector('#dom-inspector');
+        \\const pause = panel.querySelector('[data-inspector-pause]');
+        \\const close = panel.querySelector('[data-inspector-close]');
+        \\document.querySelector('[data-inspector-toggle]').click();
+        \\const add = document.querySelector('#tasks .panel-heading button');
+        \\for (let i = 0; i < 16; i++) add.click();
+        \\document.querySelector('[title="Move task up"]').click();
+        \\assert.equal(panel.querySelectorAll('[data-op]').length, 24);
+        \\assert.match(panel.querySelector('[data-inspector-hint]').textContent, /First 24 shown/);
+        \\pause.click();
+        \\assert.equal(close.getBoundingClientRect().top, pause.getBoundingClientRect().top);
+        \\assert.ok(panel.scrollWidth <= panel.clientWidth && document.documentElement.scrollWidth <= innerWidth);
+        \\assert.ok(panel.scrollHeight > panel.clientHeight);
+        \\const title = document.querySelector('#task-title');
+        \\title.focus();
+        \\title.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+        \\assert.ok(panel.hidden);
+        \\assert.equal(document.activeElement, title);
+    );
+}
+
+test "browser workspace: unavailable inspector data never invalidates a workspace render" {
+    var guard = try Harness.getSession(std.testing.allocator, std.testing.io);
+    defer guard.deinit();
+    try guard.goto("/web/index.html");
+    try guard.session.waitForFunction("window.workspace", 5000);
+    try guard.evalCheck(
+        \\window.workspace.dispose();
+        \\const {connectInspector} = await import('/web/workspace-inspector.js');
+        \\const root = document.querySelector('#app');
+        \\const panel = document.querySelector('#dom-inspector');
+        \\const title = root.querySelector('#task-title');
+        \\const controller = new AbortController();
+        \\const memory = new WebAssembly.Memory({initial: 1});
+        \\let length = 0;
+        \\const wasm = {memory, inspectRender: () => length, getInspectionBuffer: () => 0,
+        \\  getRenderMode: () => 1, getRenderLength: () => 12};
+        \\const afterRender = connectInspector({root, wasm, signal:controller.signal});
+        \\root.querySelector('[data-inspector-toggle]').click();
+        \\const status = panel.querySelector('[data-inspector-summary]');
+        \\assert.match(status.textContent, /unavailable/);
+        \\for (const command of [{op:'secret',node:1}, {op:'V',node:-1}, {op:'V',node:'secret'}]) {
+        \\  const report = {mode:'patch',bytes:12,count:1,commands:[command]};
+        \\  const bytes = new TextEncoder().encode(JSON.stringify(report));
+        \\  new Uint8Array(memory.buffer).set(bytes);
+        \\  length = bytes.length;
+        \\  afterRender();
+        \\  assert.match(status.textContent, /unavailable/);
+        \\  assert.ok(!panel.outerHTML.includes('secret'));
+        \\  assert.equal(root.querySelector('#task-title'), title);
+        \\}
+        \\controller.abort();
+        \\assert.ok(panel.hidden && !root.querySelector('[data-inspected]'));
     );
 }
 
