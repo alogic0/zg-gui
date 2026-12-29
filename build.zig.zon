@@ -6,21 +6,21 @@
     .dependencies = .{
         .source_audit = .{
             .lazy = true,
-            .url = "git+https://github.com/alogic0/zig-source-audit.git#bfea18b8fd1ba6261a1048cbe37b8fabe56195ba",
-            .hash = "source_audit-0.2.0-FaX7WNJfAQAS196uFDrreEIafvi5U3E1bhlbgPFXM8F4",
+            .url = "git+https://github.com/alogic0/zig-source-audit.git#577bd14928c33ab46999118e770b4eeaaa231413",
+            .hash = "source_audit-0.2.0-FaX7WJxrAQBk96klqxRZz2RXHCvTXxl_j1_785pUuLGV",
         },
         .zig_html_tokenizer = .{
-            .url = "git+https://github.com/alogic0/zig-html-tokenizer.git#a5cfa335a3066bdfa2224618c7b3c539584cf5af",
-            .hash = "zig_html_tokenizer-0.1.0-e-neHvEmCQCvfIl0dQ8tee99oL1LvdDnq3LEQU5a5mSG",
+            .url = "git+https://github.com/alogic0/zig-html-tokenizer.git#bfa1163db0c29d2945d5625110896bf10bc74d76",
+            .hash = "zig_html_tokenizer-0.2.0-e-neHvOACQDm32e-pJRt8twxQkxky89Z-jLeKHjKi57f",
         },
         .zig_cdp = .{
             .lazy = true,
-            .url = "git+https://github.com/alogic0/zig-cdp.git#ea08ed9278a034079f02f9cd503015cec598a2b7",
-            .hash = "zig_cdp-0.5.3-_HsZ7B07CgA6V6gOp7ekwrMoUpch4mHfLbE9LK0SqqQC",
+            .url = "git+https://github.com/alogic0/zig-cdp.git#3909acc7246c790719cd90014780e893f89b94ec",
+            .hash = "zig_cdp-0.5.3-_HsZ7MpbCgAOBsdnl1oyqjTJv5EcCSwxpipY4kE77wPO",
         },
         .diagram_engine = .{
-            .url = "git+https://github.com/alogic0/zig-mermaid-viewer.git#fa8c1b600ad54d930c28462501e0d5fded99d97f",
-            .hash = "zig_mermaid-0.14.0-sAKmondpBACENFkYp03ZkmZypL2_YduYt6YRgWPbKDIq",
+            .url = "git+https://github.com/alogic0/zig-mermaid-viewer.git#554b8c01211f1e54776ab2b1cae3d07b0d595dfe",
+            .hash = "zig_mermaid-0.14.4-sAKmogG-BAD-1brmgEeF88YMs6XoDpYe_wC5iVfHHANA",
             .lazy = true,
         },
     },

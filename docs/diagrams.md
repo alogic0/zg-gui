@@ -20,7 +20,7 @@ support, and `scene.renderSvg(allocator)` for standalone export. Every returned
 scene owns its strings/geometry and requires `scene.deinit()`; callers free
 exported SVG through its allocator.
 
-The pinned Mermaid 0.14.0 engine also builds class, state and entity
+The pinned Mermaid 0.14.4 engine also builds class, state and entity
 relationship scenes. The adapter projects their typed primitives and
 preserves the outlined terminal ring of a state diagram. Engines without
 the optional circle outline field remain compatible. The two-editor example
@@ -148,7 +148,7 @@ safe optimization and stripped wasm32-freestanding builds.
 
 | Measurement | Observed value |
 | --- | ---: |
-| Optional two-editor example WASM | 253,256 bytes |
+| Optional two-editor example WASM | 262,691 bytes |
 | Existing basics WASM | 50,029 bytes |
 | Existing workspace WASM | 259,341 bytes |
 | Initial linear memory | 2,228,224 bytes (34 pages) |

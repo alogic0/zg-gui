@@ -24,4 +24,13 @@ the framework dependency graph. The same consumer test passed with a warm
 global cache and the pre-existing package directory, without the new tool.
 With a warm cache, Zig 0.17.1 can still panic on a tokenizer-only
 `--system` directory. This also occurred on the original `a1df9b3` build.
-Keep the existing optional dependency packages in warm offline environments.
+With the updated pins, the same warm-cache test passed when the directory
+included all eight framework dependencies. The release helper was absent.
+To prepare an offline build, run the first command in the framework root
+while online. Keep the resulting `zig-pkg` directory intact.
+
+```sh
+zig build --fetch=all
+cd tests/browser_assets
+zig build test --system ../../zig-pkg
+```
