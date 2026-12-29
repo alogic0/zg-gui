@@ -1,30 +1,89 @@
 import { createDomHost, bindControls } from './dom.js';
+import { behavior } from './behavior.js';
 
-const owners = new WeakMap();
+const owners = new WeakSet();
+const events = ['full','patch','ready','committed','patch_failed','failure','dispose','input','reported_error'];
+const commands = ['ignore','initialize','hydrate','apply','resolve','resync','reject','fail','release','forward'];
+
+// Internal bridge shared with worker-host. A single Zig transition authorizes
+// each effect. Store the state first since browser callbacks may be synchronous.
+export function openRenderer({ root, hydrate, onError, onStructure, onPatch, onReady, resync }) {
+  if (owners.has(root)) throw new Error('Root already has a mounted GUI');
+  const dom = createDomHost({ root, onStructure, onPatch });
+  owners.add(root);
+  let state = 0;
+  function step(event) {
+    const result = behavior.api.lifecycle(state, events.indexOf(event), +!!hydrate);
+    const command = commands[result & 255];
+    if (result < 0 || (result >>> 8) > 6 || !command) throw new Error('Invalid lifecycle result');
+    state = result >>> 8;
+    return command;
+  }
+  function assertActive() {
+    if (step('input') !== 'forward') throw new Error('GUI is not active or has been disposed');
+  }
+  function render(mode, read) {
+    if (mode !== 0 && mode !== 1) throw new Error('Unknown render mode');
+    const op = step(events[mode]);
+    if (op === 'ignore') return;
+    if (op === 'reject') throw new Error('Full render requires explicit resynchronization');
+    if (op === 'fail') throw new Error('Premature render');
+    if (op === 'apply') {
+      try { dom.applyPatchStream(read()); }
+      catch (error) {
+        if (step('patch_failed') === 'resync') resync();
+        onError(error);
+      }
+      return;
+    }
+    const bytes = read();
+    if (op === 'hydrate') {
+      try { dom.hydrate(bytes); }
+      catch (error) { onError(error); } // hydrate already installed its fallback
+    } else if (op === 'initialize') dom.initialize(bytes);
+    else throw new Error('Invalid render operation');
+    if (step('committed') === 'resolve') onReady?.();
+  }
+  function dispose() {
+    if (step('dispose') !== 'release') return false;
+    dom.dispose();
+    owners.delete(root);
+    return true;
+  }
+  return { dom, render, step, assertActive, dispose };
+}
 const requiredExports = ['init', 'resync', 'dispatch', 'setInput', 'getRenderBuffer',
   'getRenderLength', 'getRenderMode', 'getExchangeBuffer', 'getExchangeCapacity'];
 
 // A single WASM instance owns one application. Instantiate separately for each root.
 export function mount({ root, wasm, hydrate = false, onError = error => console.error(error), onStructure, onPatch }) {
-  if (owners.has(root)) throw new Error('Root already has a mounted GUI');
   for (const name of requiredExports) {
     if (typeof wasm[name] !== 'function') throw new Error(`Missing WASM export: ${name}`);
   }
   if (!(wasm.memory instanceof WebAssembly.Memory)) throw new Error('Missing WASM memory');
-  const dom = createDomHost({ root, onStructure, onPatch });
+  const renderer = openRenderer({ root, hydrate, onError, onStructure, onPatch,
+    resync() {
+      try {
+        const length = wasm.resync();
+        if (wasm.getRenderMode() !== 0) throw new Error('Resync did not return a full projection');
+        render(length);
+      } catch (error) {
+        renderer.step('failure');
+        api.dispose();
+        throw error;
+      }
+    },
+  });
   const window = root.ownerDocument.defaultView;
   const controller = new window.AbortController();
   const encoder = new TextEncoder();
   const decoder = new TextDecoder('utf-8', { fatal: true });
-  let disposed = false;
-  let initialized = false;
-  const assertActive = () => { if (disposed) throw new Error('GUI has been disposed'); };
+  const { assertActive } = renderer;
 
   function readText(pointer, length) {
     return decoder.decode(new Uint8Array(wasm.memory.buffer, pointer, length));
   }
   function writeExchange(value) {
-    assertActive();
     const capacity = wasm.getExchangeCapacity();
     const target = new Uint8Array(wasm.memory.buffer, wasm.getExchangeBuffer(), capacity);
     const { read, written } = encoder.encodeInto(value, target);
@@ -35,31 +94,7 @@ export function mount({ root, wasm, hydrate = false, onError = error => console.
     return written;
   }
   function render(length = wasm.getRenderLength()) {
-    assertActive();
-    const mode = wasm.getRenderMode();
-    const projection = readText(wasm.getRenderBuffer(), length);
-    if (mode === 0) {
-      if (initialized) throw new Error('Full render requires explicit resynchronization');
-      if (hydrate) {
-        try {
-          dom.hydrate(projection);
-        } catch (err) {
-          onError(err);
-        }
-      } else {
-        dom.initialize(projection);
-      }
-      initialized = true;
-    } else if (mode === 1 && initialized) {
-      try { dom.applyPatchStream(projection); }
-      catch (error) {
-        // Commands may already have applied; snapshots need a complete resync.
-        const nextLength = wasm.resync();
-        if (wasm.getRenderMode() !== 0) throw new Error('Resync did not return a full projection', { cause: error });
-        dom.initialize(readText(wasm.getRenderBuffer(), nextLength));
-        onError(error);
-      }
-    } else throw new Error(`Unknown or premature render mode: ${mode}`);
+    renderer.render(wasm.getRenderMode(), () => readText(wasm.getRenderBuffer(), length));
   }
   function dispatch({ action, value = 0 }) {
     assertActive();
@@ -82,14 +117,11 @@ export function mount({ root, wasm, hydrate = false, onError = error => console.
     render(wasm.hostEvent(kind, writeExchange(value)));
   }
   bindControls({ root, signal: controller.signal, onError, dispatch, setInput });
-  const api = Object.freeze({ render, dispatch, setInput, hostEvent, dispose() {
-    if (disposed) return;
-    disposed = true;
-    dom.dispose();
-    controller.abort();
-    owners.delete(root);
-  } });
-  owners.set(root, api);
+  const api = Object.freeze({
+    render(length) { assertActive(); render(length); },
+    dispatch, setInput, hostEvent,
+    dispose() { if (renderer.dispose()) controller.abort(); },
+  });
   try { render(wasm.init()); }
   catch (error) { api.dispose(); throw error; }
   return api;
@@ -150,9 +182,9 @@ export async function createApp({
     if (!response.ok) throw new Error(`WASM fetch failed: ${response.status}`);
     bytes = await response.arrayBuffer();
   }
-  const { instance } = wasmModule
+  const instance = wasmModule
     ? await WebAssembly.instantiate(wasmModule, imports)
-    : await WebAssembly.instantiate(bytes, imports);
+    : (await WebAssembly.instantiate(bytes, imports)).instance;
   return mount({ root, wasm: instance.exports, hydrate, onError, onStructure, onPatch });
 }
 

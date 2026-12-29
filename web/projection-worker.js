@@ -7,7 +7,14 @@ export function createProjectionRunner({ postMessage = (msg, transfer) => self.p
   const bufferPool = [];
   const maxPoolCapacity = 8;
   const encoder = new TextEncoder();
+  const lifetime = new AbortController();
   let wasm = null;
+
+  function dispose() {
+    lifetime.abort();
+    wasm = null;
+    bufferPool.length = 0;
+  }
 
   function acquireBuffer(minCapacity) {
     for (let i = 0; i < bufferPool.length; i++) {
@@ -27,8 +34,9 @@ export function createProjectionRunner({ postMessage = (msg, transfer) => self.p
   function sendRender(length = wasm.getRenderLength()) {
     const mode = wasm.getRenderMode();
     const ptr = wasm.getRenderBuffer();
+    const source = new Uint8Array(wasm.memory.buffer, ptr, length);
     const buffer = acquireBuffer(length);
-    new Uint8Array(buffer, 0, length).set(new Uint8Array(wasm.memory.buffer, ptr, length));
+    new Uint8Array(buffer, 0, length).set(source);
     postMessage({ type: 'render', mode, length, buffer }, [buffer]);
   }
 
@@ -44,7 +52,7 @@ export function createProjectionRunner({ postMessage = (msg, transfer) => self.p
   }
 
   async function handleMessage(msg) {
-    if (!msg || typeof msg !== 'object') return;
+    if (lifetime.signal.aborted || !msg || typeof msg !== 'object') return;
     try {
       switch (msg.type) {
         case 'init': {
@@ -52,12 +60,13 @@ export function createProjectionRunner({ postMessage = (msg, transfer) => self.p
           if (!wasmModule && msg.wasmBytes) {
             wasmModule = await WebAssembly.compile(msg.wasmBytes);
           } else if (!wasmModule && msg.wasmUrl) {
-            const resp = await fetch(msg.wasmUrl);
+            const resp = await fetch(msg.wasmUrl, { signal: lifetime.signal });
             if (!resp.ok) throw new Error(`WASM fetch failed: ${resp.status}`);
             wasmModule = await WebAssembly.compile(await resp.arrayBuffer());
           }
           if (!wasmModule) throw new Error('Worker init requires wasmUrl, wasmBytes, or wasmModule');
           const instance = await WebAssembly.instantiate(wasmModule, msg.imports || {});
+          if (lifetime.signal.aborted) return;
           wasm = instance.exports;
           for (const name of requiredExports) {
             if (typeof wasm[name] !== 'function') throw new Error(`Missing WASM export: ${name}`);
@@ -105,9 +114,8 @@ export function createProjectionRunner({ postMessage = (msg, transfer) => self.p
           break;
         }
         case 'dispose': {
-          wasm = null;
-          bufferPool.length = 0;
-          if (typeof self !== 'undefined' && typeof self.close === 'function') {
+          dispose();
+          if (typeof window === 'undefined' && typeof self !== 'undefined' && typeof self.close === 'function') {
             self.close();
           }
           break;
@@ -116,6 +124,7 @@ export function createProjectionRunner({ postMessage = (msg, transfer) => self.p
           throw new Error(`Unknown message type: ${msg.type}`);
       }
     } catch (error) {
+      if (lifetime.signal.aborted) return;
       postMessage({ type: 'error', message: error.message, stack: error.stack });
     }
   }
@@ -123,10 +132,7 @@ export function createProjectionRunner({ postMessage = (msg, transfer) => self.p
   return {
     handleMessage,
     getPoolSize: () => bufferPool.length,
-    dispose: () => {
-      wasm = null;
-      bufferPool.length = 0;
-    }
+    dispose,
   };
 }
 

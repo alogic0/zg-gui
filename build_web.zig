@@ -7,6 +7,7 @@ pub const Features = struct {
     files: bool = false,
     navigation: bool = false,
     responses: bool = false,
+    worker: bool = false,
 };
 
 pub const SiteFile = struct {
@@ -87,6 +88,8 @@ fn appFiles(b: *std.Build, dependency: *std.Build.Dependency, app: App) []const 
         .{ app.features.files, "file-host.js" },
         .{ app.features.navigation, "navigation.js" },
         .{ app.features.responses, "response-host.js" },
+        .{ app.features.worker, "worker-host.js" },
+        .{ app.features.worker, "projection-worker.js" },
     }) |entry| {
         if (entry[0]) files.append(b.allocator, .{
             .path = "gui/" ++ entry[1],

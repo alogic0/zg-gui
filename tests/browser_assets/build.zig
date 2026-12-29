@@ -12,10 +12,11 @@ pub fn build(b: *std.Build) void {
     }) });
     app.entry = .disabled;
     app.rdynamic = true;
-    gui.addWebApp(b, .{ .dependency = dep, .artifact = app });
+    const features = gui.WebAppFeatures{ .worker = true };
+    gui.addWebApp(b, .{ .dependency = dep, .artifact = app, .features = features });
     const site = gui.addStaticSite(b, .{
         .dependency = dep,
-        .app = .{ .artifact = app },
+        .app = .{ .artifact = app, .features = features },
         .pages = &.{.{ .path = "guide/index.html", .source = files.add("index.html", "@assets@/gui/") }},
     });
     b.installDirectory(.{ .source_dir = site, .install_dir = .prefix, .install_subdir = "site" });

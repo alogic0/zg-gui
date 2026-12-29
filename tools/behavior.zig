@@ -114,3 +114,7 @@ export fn observedSize(length: u32, width: f64) u32 {
 export fn optimistic(event: u32, pending: u32, flags: u32) u32 {
     return @backingInt(gui.browser.Optimistic.fromWire(.{ .event = event, .pending = pending, .flags = flags }));
 }
+
+export fn lifecycle(state: u32, event: u32, hydrate: u32) i32 {
+    return gui.browser.Lifecycle.fromWire(.{ .state = state, .event = event, .hydrate = hydrate });
+}

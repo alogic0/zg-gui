@@ -1,6 +1,5 @@
-import { createDomHost, bindControls } from './dom.js';
-
-const owners = new WeakMap();
+import { bindControls } from './dom.js';
+import { openRenderer } from './runtime.js';
 
 export function mountWorker({
   root,
@@ -15,95 +14,57 @@ export function mountWorker({
   onStructure,
   onPatch,
 }) {
-  if (owners.has(root)) throw new Error('Root already has a mounted GUI');
-
-  const document = root.ownerDocument;
-  const window = document.defaultView;
-  const dom = createDomHost({ root, onStructure, onPatch });
+  const window = root.ownerDocument.defaultView;
   const controller = new window.AbortController();
-
-  let actualWorker = worker;
-  let ownsWorker = false;
-  if (!actualWorker) {
-    const url = workerUrl || new URL('./projection-worker.js', import.meta.url);
-    actualWorker = new window.Worker(url, { type: 'module' });
-    ownsWorker = true;
-  }
-
-  let disposed = false;
-  let initialized = false;
+  const { signal } = controller;
   let readyResolve, readyReject;
   const readyPromise = new Promise((resolve, reject) => {
     readyResolve = resolve;
     readyReject = reject;
   });
+  const renderer = openRenderer({ root, hydrate, onError, onStructure, onPatch,
+    onReady: readyResolve, resync: () => actualWorker.postMessage({ type: 'resync' }),
+  });
+  let actualWorker = worker;
+  const decoder = new TextDecoder('utf-8', { fatal: true });
 
-  const onMessage = (event) => {
-    if (disposed) return;
-    const msg = event.data;
-    if (!msg || typeof msg !== 'object') return;
+  function fail(error) {
+    if (signal.aborted) return;
+    renderer.step('failure');
+    readyReject(error);
+    dispose();
+    onError(error);
+  }
+
+  function onMessage({ data: msg }) {
+    if (signal.aborted || !msg || typeof msg !== 'object') return;
     try {
       if (msg.type === 'render') {
         const { mode, length, buffer } = msg;
-        const bytes = new Uint8Array(buffer, 0, length);
-        if (mode === 0) {
-          if (hydrate) {
-            try {
-              dom.hydrate(bytes);
-            } catch (err) {
-              onError(err);
-            }
-          } else {
-            dom.initialize(bytes);
-          }
-          initialized = true;
-          readyResolve();
-        } else if (mode === 1 && initialized) {
-          try {
-            dom.applyPatchStream(bytes);
-          } catch (patchError) {
-            actualWorker.postMessage({ type: 'resync' });
-            onError(patchError);
-          }
-        } else {
-          onError(new Error(`Unknown or premature render mode from worker: ${mode}`));
+        if (!(buffer instanceof ArrayBuffer) || !Number.isSafeInteger(length) || length < 0 || length > buffer.byteLength)
+          throw new RangeError('Invalid worker projection buffer');
+        try {
+          renderer.render(mode, () => decoder.decode(new Uint8Array(buffer, 0, length)));
+        } finally {
+          if (!signal.aborted) actualWorker.postMessage({ type: 'recycle', buffer }, [buffer]);
         }
-        // Zero-copy transfer to return the buffer to the worker pool
-        actualWorker.postMessage({ type: 'recycle', buffer }, [buffer]);
-      } else if (msg.type === 'ready') {
-        readyResolve();
-      } else if (msg.type === 'error') {
-        const err = new Error(msg.message);
-        if (msg.stack) err.stack = msg.stack;
-        onError(err);
-        readyReject(err);
+      } else if (msg.type === 'ready') renderer.step('ready');
+      else if (msg.type === 'error') {
+        const error = new Error(msg.message);
+        if (msg.stack) error.stack = msg.stack;
+        throw error;
       }
-    } catch (err) {
-      onError(err);
+    } catch (error) {
+      if (renderer.step('reported_error') === 'reject') onError(error);
+      else fail(error);
     }
-  };
-
-  const onWorkerError = (event) => {
-    const err = event.error || new Error(event.message || 'Worker encountered an unhandled error');
-    onError(err);
-    readyReject(err);
-  };
-
-  if (typeof actualWorker.addEventListener === 'function') {
-    actualWorker.addEventListener('message', onMessage);
-    actualWorker.addEventListener('error', onWorkerError);
-  } else {
-    actualWorker.onmessage = onMessage;
-    actualWorker.onerror = onWorkerError;
+  }
+  function onWorkerError(event) {
+    fail(event.error || new Error(event.message || 'Worker transport failed'));
   }
 
-  // Kick off initialization in worker
-  actualWorker.postMessage({ type: 'init', wasmUrl, wasmBytes, wasmModule, imports });
-
-  bindControls({ root, signal: controller.signal, onError, dispatch, setInput });
-
   function dispatch({ action, value = 0 }) {
-    if (disposed) throw new Error('GUI has been disposed');
+    renderer.assertActive();
     if (!Number.isInteger(action) || action <= 0 || action > 0xffffffff
       || !Number.isInteger(value) || value < -0x80000000 || value > 0x7fffffff) {
       throw new RangeError('Invalid action or signed action value');
@@ -112,7 +73,7 @@ export function mountWorker({
   }
 
   function setInput({ kind, value }) {
-    if (disposed) throw new Error('GUI has been disposed');
+    renderer.assertActive();
     if (!Number.isInteger(kind) || kind <= 0 || kind > 0xffffffff || typeof value !== 'string') {
       throw new TypeError('Input requires a positive kind and string value');
     }
@@ -120,28 +81,30 @@ export function mountWorker({
   }
 
   function dispose() {
-    if (disposed) return;
-    disposed = true;
-    try { actualWorker.postMessage({ type: 'dispose' }); } catch (_) {}
-    if (ownsWorker) {
-      if (typeof actualWorker.terminate === 'function') actualWorker.terminate();
-    }
-    dom.dispose();
+    if (!renderer.dispose()) return;
     controller.abort();
-    owners.delete(root);
+    readyReject(new Error('Worker disposed before startup completed'));
+    if (!actualWorker) return;
+    if (actualWorker.onmessage === onMessage) actualWorker.onmessage = null;
+    if (actualWorker.onerror === onWorkerError) actualWorker.onerror = null;
+    try { actualWorker.postMessage({ type: 'dispose' }); } catch {}
+    if (!worker) actualWorker.terminate?.();
   }
 
-  const api = Object.freeze({
-    dispatch,
-    setInput,
-    dispose,
-    ready: readyPromise,
-    worker: actualWorker,
-    dom,
-  });
-
-  owners.set(root, api);
-  return api;
+  try {
+    actualWorker ??= new window.Worker(workerUrl || new URL('./projection-worker.js', import.meta.url), { type: 'module' });
+    if (typeof actualWorker.addEventListener === 'function') {
+      actualWorker.addEventListener('message', onMessage, { signal });
+      actualWorker.addEventListener('error', onWorkerError, { signal });
+      actualWorker.addEventListener('messageerror', onWorkerError, { signal });
+    } else {
+      actualWorker.onmessage = onMessage;
+      actualWorker.onerror = onWorkerError;
+    }
+    bindControls({ root, signal, onError, dispatch, setInput });
+    actualWorker.postMessage({ type: 'init', wasmUrl, wasmBytes, wasmModule, imports });
+  } catch (error) { fail(error); }
+  return Object.freeze({ dispatch, setInput, dispose, ready: readyPromise, worker: actualWorker, dom: renderer.dom });
 }
 
 export { mountWorker as createWorkerDomHost };
