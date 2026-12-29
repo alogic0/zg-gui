@@ -104,3 +104,34 @@ checks with `zig test src/root.zig -O safe --test-filter browser`, and
 cover modal/focus ordering, identity, guarded revisions, full resync, callback
 scheduling/cancellation, blocked storage, malformed requests and disposal.
 Consumer adoption and application acceptance are tracked in consumer repositories.
+
+## Editing a browser control
+
+Use `gui.browser.Edit.decide` to interpret one event without a DOM or a
+request writer. Pass the kind of control, the current validity and whether
+the draft differs from its committed value. The function borrows the key
+only for the call and returns a command. It stores no state.
+
+```zig
+const command = gui.browser.Edit.decide(.{
+    .control = .multiline,
+    .event = .{ .keydown = .{ .key = "Enter", .control_or_meta = true } },
+    .changed = true,
+    .valid = true,
+});
+// command == .submit
+```
+
+| Observation | Command and host behavior |
+| --- | --- |
+| Key during composition, Tab or unrelated key | `.native` leaves the browser in control |
+| Escape in text or multiline input | `.cancel` restores the committed value and blurs |
+| Enter in text, Ctrl/Command+Enter in multiline | `.submit` commits and blurs, `.blur` leaves an unchanged value alone, `.report` asks for native validation |
+| Changed text on change or focusout, changed choice on change | `.commit` sends a valid draft, `.restore` reverts an invalid one |
+| Escape in an open menu | `.dismiss` closes the menu and returns focus |
+| ArrowUp or ArrowDown on a reorder grip | `.up` or `.down` requests a move |
+
+Pass the browser's composition flag on keydown and consume only keys with a
+non-native command. The application still validates values, decides which
+rows can move and owns the model. The adapter keeps the draft, performs
+focus operations and ignores events raised synchronously by a DOM patch.

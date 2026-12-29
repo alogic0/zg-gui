@@ -7,6 +7,95 @@ pub const Guard = enum { always, if_body };
 pub const max_bytes = 4096;
 pub const max_requests = 16;
 
+/// Decide how a delegated editor should handle a browser observation.
+/// The caller owns the draft, original value and DOM focus. No event data
+/// or string slices are retained. Tab and ordinary textarea line breaks
+/// are native, with a possible commit when the control loses focus.
+pub const Edit = struct {
+    pub const Control = enum { text, multiline, choice, menu, grip };
+    pub const Event = union(enum) {
+        change,
+        focusout,
+        keydown: struct {
+            key: []const u8,
+            control_or_meta: bool = false,
+            composing: bool = false,
+        },
+    };
+    pub const Observation = struct {
+        control: Control,
+        event: Event,
+        changed: bool = false,
+        valid: bool = true,
+    };
+    pub const Command = enum {
+        native,
+        commit,
+        restore,
+        submit,
+        cancel,
+        blur,
+        report,
+        dismiss,
+        up,
+        down,
+    };
+
+    /// Only non-native key decisions consume the browser event. Commit
+    /// and restore leave focus alone, submit and cancel also blur.
+    pub fn decide(input: Observation) Command {
+        const text = input.control == .text or input.control == .multiline;
+        switch (input.event) {
+            .change, .focusout => {
+                const choice = input.control == .choice and input.event == .change;
+                if (!input.changed or (!text and !choice)) return .native;
+                return if (input.valid) .commit else .restore;
+            },
+            .keydown => |key| {
+                if (key.composing) return .native;
+                if (std.mem.eql(u8, key.key, "Escape")) {
+                    if (input.control == .menu) return .dismiss;
+                    if (text) return .cancel;
+                }
+                if (input.control == .grip) {
+                    if (std.mem.eql(u8, key.key, "ArrowUp")) return .up;
+                    if (std.mem.eql(u8, key.key, "ArrowDown")) return .down;
+                }
+                if (!text or !std.mem.eql(u8, key.key, "Enter")) return .native;
+                if (input.control == .multiline and !key.control_or_meta) return .native;
+                if (!input.valid) return .report;
+                return if (input.changed) .submit else .blur;
+            },
+        }
+    }
+};
+
+test "editing decisions respect native keys, IME, validation and duplicate blur" {
+    const enter = Edit.Event{ .keydown = .{ .key = "Enter" } };
+    const escape = Edit.Event{ .keydown = .{ .key = "Escape" } };
+    const expect = std.testing.expectEqual;
+    for ([_]Edit.Control{ .text, .multiline }) |control| {
+        try expect(Edit.Command.cancel, Edit.decide(.{ .control = control, .event = escape, .changed = true, .valid = false }));
+        try expect(Edit.Command.native, Edit.decide(.{ .control = control, .event = .focusout }));
+        try expect(Edit.Command.commit, Edit.decide(.{ .control = control, .event = .focusout, .changed = true }));
+        try expect(Edit.Command.restore, Edit.decide(.{ .control = control, .event = .change, .changed = true, .valid = false }));
+        try expect(Edit.Command.native, Edit.decide(.{ .control = control, .event = .{ .keydown = .{ .key = "Tab" } } }));
+        try expect(Edit.Command.native, Edit.decide(.{ .control = control, .event = .{ .keydown = .{ .key = "Enter", .composing = true } }, .changed = true }));
+    }
+    try expect(Edit.Command.submit, Edit.decide(.{ .control = .text, .event = enter, .changed = true }));
+    try expect(Edit.Command.blur, Edit.decide(.{ .control = .text, .event = enter }));
+    try expect(Edit.Command.report, Edit.decide(.{ .control = .text, .event = enter, .valid = false }));
+    try expect(Edit.Command.native, Edit.decide(.{ .control = .multiline, .event = enter, .changed = true }));
+    try expect(Edit.Command.submit, Edit.decide(.{ .control = .multiline, .event = .{ .keydown = .{ .key = "Enter", .control_or_meta = true } }, .changed = true }));
+    try expect(Edit.Command.native, Edit.decide(.{ .control = .choice, .event = escape }));
+    try expect(Edit.Command.commit, Edit.decide(.{ .control = .choice, .event = .change, .changed = true }));
+    try expect(Edit.Command.native, Edit.decide(.{ .control = .choice, .event = .focusout, .changed = true }));
+    try expect(Edit.Command.dismiss, Edit.decide(.{ .control = .menu, .event = escape }));
+    try expect(Edit.Command.up, Edit.decide(.{ .control = .grip, .event = .{ .keydown = .{ .key = "ArrowUp" } } }));
+    try expect(Edit.Command.down, Edit.decide(.{ .control = .grip, .event = .{ .keydown = .{ .key = "ArrowDown" } } }));
+    try expect(Edit.Command.native, Edit.decide(.{ .control = .grip, .event = .{ .keydown = .{ .key = "unknown" } } }));
+}
+
 pub const Writer = struct {
     const Kind = enum { dialog, focus, scroll, scheme, frame, preferences };
     const Identity = struct { kind: Kind, owner: u32 };
