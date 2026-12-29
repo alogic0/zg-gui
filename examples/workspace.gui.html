@@ -48,6 +48,9 @@
           </p>
         </div>
         <div class="project-tools">
+          <button type="button" class="button secondary inspector-toggle" data-inspector-toggle="true" aria-expanded="false" aria-controls="dom-inspector">
+            <span aria-hidden="true">&lt;/&gt;</span> DOM inspector
+          </button>
           <div class="font-size-controls" role="group" aria-label="Workspace text size">
             <button class="icon-button" :on-click="$actions.font_decrease" disabled="$font_decrease_disabled" aria-label="Decrease font size" title="Decrease font size">
               A−

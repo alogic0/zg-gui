@@ -1,7 +1,7 @@
 import { mount } from './runtime.js';
 
 // Only this synthetic example owns these snapshot hooks and storage policy.
-export async function loadWorkspace({ root, url }) {
+export async function loadWorkspace({ root, url, createPatchListener }) {
   const resource = new URL(url, document.baseURI);
   const key = `zg-gui.workspace.session:${new URL('.', resource).pathname}`;
   const response = await fetch(resource);
@@ -55,7 +55,10 @@ export async function loadWorkspace({ root, url }) {
     save();
     return length;
   };
-  const app = mount({ root, wasm: { ...wasm, dispatch: mutate('dispatch'), setInput: mutate('setInput') } });
+  const app = mount({
+    root, wasm: { ...wasm, dispatch: mutate('dispatch'), setInput: mutate('setInput') },
+    onPatch: createPatchListener?.(wasm),
+  });
   save();
   paint();
   return Object.freeze({ ...app, dispose() { disposed = true; app.dispose(); } });

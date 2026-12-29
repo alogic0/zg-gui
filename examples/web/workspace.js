@@ -1,8 +1,9 @@
 import { loadWorkspace } from './workspace-session.js';
+import { connectInspector } from './workspace-inspector.js';
 
 const root = document.querySelector('#app');
+const navigation = new AbortController();
 try {
-  const navigation = new AbortController();
   let pendingScroll = 0;
   const narrowLayout = matchMedia('(max-width: 980px)');
   const showEditor = () => {
@@ -14,7 +15,10 @@ try {
       }
     });
   };
-  const app = await loadWorkspace({ root, url: './workspace.wasm' });
+  const app = await loadWorkspace({
+    root, url: './workspace.wasm',
+    createPatchListener: wasm => connectInspector({ root, wasm, signal: navigation.signal }),
+  });
   // The example owns viewport navigation; task data and render focus stay in Zig.
   root.addEventListener('focusin', event => {
     if (event.target.id === 'task-title') showEditor();
@@ -35,6 +39,7 @@ try {
   } });
   root.removeAttribute('aria-busy');
 } catch (error) {
+  navigation.abort();
   root.textContent = 'The workspace could not start. Reload to try again, or check that WebAssembly is enabled.';
   root.removeAttribute('aria-busy');
   console.error(error);

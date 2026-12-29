@@ -13,6 +13,22 @@
 </head>
 <body>
   <div id="app" aria-busy="true"><div class="loading-state"><span class="brand-mark">f.</span><h1>Opening your workspace</h1><p>A little structure. More room to create.</p></div></div>
+  <section id="dom-inspector" aria-labelledby="inspector-title" hidden>
+    <div class="inspector-bar">
+      <h2 id="inspector-title" tabindex="-1">DOM inspector</h2>
+      <span class="inspector-state" data-inspector-state>Live</span>
+      <span data-inspector-summary role="status"></span>
+      <button type="button" data-inspector-pause aria-pressed="false">Pause</button>
+      <button type="button" data-inspector-close aria-label="Close DOM inspector" title="Close (Esc)">×</button>
+    </div>
+    <div class="inspector-body">
+      <div class="inspector-tip">
+        <p data-inspector-hint></p>
+        <button type="button" data-inspector-edit>Edit task name</button>
+      </div>
+      <ol data-inspector-commands aria-label="Commands in execution order"></ol>
+    </div>
+  </section>
   <noscript>This interactive workspace needs JavaScript and WebAssembly enabled.</noscript>
   <script type="module" src="workspace.js"></script>
 </body>
