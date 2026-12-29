@@ -33,6 +33,16 @@ JavaScript responsible for protocol validation and DOM application; state
 comparison and mutation selection remain in Zig. Preserve the smallest stable
 owner of a changed value and retain unrelated controls and focus.
 
+## Package version
+
+Run `zig build version` or `zig build version -- get` to check and print
+the current version. CI fails if the private `package.json` version differs
+from `build.zig.zon`. To change both, run `zig build version -- set X.Y.Z`
+with the intended numeric release and commit both manifests together.
+The [configuration](../versions.zon) lists the exact fields to update.
+Asset revisions and dependency pins are independent. The updater is a lazy
+development dependency used only in a direct framework build.
+
 ## CI checks
 
 The [workflow](../.github/workflows/ci.yml) runs on every push and pull

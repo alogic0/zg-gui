@@ -4,6 +4,11 @@
     .version = "0.1.0",
     .minimum_zig_version = "0.17.1",
     .dependencies = .{
+        .package_version = .{
+            .lazy = true,
+            .url = "git+https://github.com/alogic0/zig-package-version.git#c9fac4a533e1ff731c26c03bab97ff80d795b2d5",
+            .hash = "package_version-0.1.0-18r-wdPkAADvN5KiJwmfxcgQ7n6zNqtpfx657qC-GlEX",
+        },
         .source_audit = .{
             .lazy = true,
             .url = "git+https://github.com/alogic0/zig-source-audit.git#bfea18b8fd1ba6261a1048cbe37b8fabe56195ba",
@@ -24,5 +29,5 @@
             .lazy = true,
         },
     },
-    .paths = .{ "build.zig", "build_web.zig", "build.zig.zon", ".zigversion", "src", "web", "examples", "tools", "tests/templates", "tests/diagrams_test.zig", "README.md", "docs" },
+    .paths = .{ "build.zig", "build_web.zig", "build.zig.zon", "versions.zon", "package.json", ".zigversion", "src", "web", "examples", "tools", "tests/templates", "tests/diagrams_test.zig", "README.md", "docs" },
 }

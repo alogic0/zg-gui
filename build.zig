@@ -74,6 +74,14 @@ pub fn build(b: *std.Build) void {
     if (b.option(bool, "static-only", "Expose just the GUI module, template compiler and site assembler") orelse false) return;
 
     if (b.isRoot()) {
+        const tool = b.dependency("package_version", .{ .target = b.graph.host });
+        const run_version = b.addRunArtifact(tool.artifact("zig-package-version"));
+        run_version.setCwd(b.path("."));
+        run_version.addPassthruArgs();
+        // Read the current files on every invocation, even after a cached build.
+        run_version.has_side_effects = true;
+        b.step("version", "Check and print the package version or set it with -- set X.Y.Z").dependOn(&run_version.step);
+
         const architecture = b.step("check-architecture", "Check framework imports and browser modules");
         // Consumers also copy web/ directly. Keep that directory self-contained.
         const browser_target = b.resolveTargetQuery(.{ .cpu_arch = .wasm32, .os_tag = .freestanding });

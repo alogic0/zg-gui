@@ -25,6 +25,9 @@ jobs:
 
       - uses: ./.github/actions/setup
 
+      - name: Check package versions
+        run: zig build version -j2
+
       - name: Check architecture
         run: |
           test "$(zig version)" = "$(cat .zigversion)"
