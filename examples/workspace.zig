@@ -34,6 +34,7 @@ const Task = struct {
     code: Text(16) = .{},
     title: Text(192) = .{},
     notes: Text(1024) = .{},
+    notes_open: bool = false,
     status: Status = .planned,
     priority: Priority = .medium,
     owner: u8 = 0,
@@ -59,7 +60,7 @@ const State = struct {
     next_activity: u32 = 1,
     notice: []const u8 = "Sample workspace.",
 };
-const Action = enum(u32) { select = 1, complete, filter, add, remove, up, down, reset = 9, clear, font_decrease, font_increase };
+const Action = enum(u32) { select = 1, complete, filter, add, remove, up, down, reset = 9, clear, font_decrease, font_increase, notes };
 const Input = enum(u32) { search = 1, sort = 6, reorder = 8 };
 // Each row control carries its task identity. A delayed change must never
 // write through the selection, which may already belong to another task.
@@ -210,6 +211,7 @@ const Row = struct {
     initials: []const u8,
     title_kind: u32,
     notes_kind: u32,
+    notes_open: bool,
     status_kind: u32,
     priority_kind: u32,
     owner_kind: u32,
@@ -223,6 +225,163 @@ const Row = struct {
     down_disabled: bool,
 };
 const ActivityView = struct { id: u32, label: []const u8, detail: []const u8, time: []const u8 };
+
+const Edit = gui.browser.Edit;
+const RowIntent = union(enum) {
+    edit: Edit.Command,
+    select,
+    focus_name,
+    focus_notes,
+    focus_menu,
+    focus_check,
+    focus_status,
+    focus_add,
+    focus_clear,
+
+    fn name(intent: RowIntent) []const u8 {
+        return if (intent == .edit) @tagName(intent.edit) else @tagName(intent);
+    }
+};
+const RowEvent = struct {
+    event: []const u8,
+    id: u32,
+    kind: u32 = 0,
+    action: ?Action = null,
+    grip: bool = false,
+    menu_open: bool = false,
+    modified: bool = false,
+    composing: bool = false,
+    changed: bool = false,
+    valid: bool = true,
+};
+
+fn focusAfterRemoval(s: *const State, target: RowIntent) RowIntent {
+    if (visibleIndex(s, s.selected) != null) return target;
+    return if (s.len < max_tasks and s.next_id < 10000) .focus_add else .focus_clear;
+}
+
+// The runtime has already applied a declared click action. Read that state
+// without producing extra patches or replacing the last inspection report.
+fn rowIntent(s: *const State, input: RowEvent) ?RowIntent {
+    const native = RowIntent{ .edit = .native };
+    const index = visibleIndex(s, input.id);
+    if (input.kind != 0 and input.kind / Field.stride != input.id) return null;
+    const field: ?Field = if (input.kind == 0) null else std.enums.fromInt(Field, input.kind % Field.stride) orelse return null;
+    if (std.mem.eql(u8, input.event, "detached")) {
+        if (index != null) return null;
+        return focusAfterRemoval(s, switch (field orelse return null) {
+            .title => .focus_name,
+            .status => .focus_status,
+            else => return null,
+        });
+    }
+    if (std.mem.eql(u8, input.event, "click")) {
+        if (input.action) |action| return switch (action) {
+            .add => if (visibleIndex(s, s.selected) != null) .focus_name else native,
+            .remove => if (index == null) focusAfterRemoval(s, .focus_menu) else native,
+            .complete => if (index == null) focusAfterRemoval(s, .focus_check) else native,
+            .up, .down => if (input.menu_open and index != null) .{ .edit = .dismiss } else native,
+            .notes => if (index != null and s.tasks[index.?].notes_open) .focus_notes else native,
+            else => native,
+        };
+    } else if (!std.mem.eql(u8, input.event, "focusin")) {
+        if (index == null) return native;
+        const event: Edit.Event = if (std.mem.startsWith(u8, input.event, "key:"))
+            .{ .keydown = .{ .key = input.event[4..], .control_or_meta = input.modified, .composing = input.composing } }
+        else if (std.mem.eql(u8, input.event, "change"))
+            .change
+        else if (std.mem.eql(u8, input.event, "focusout"))
+            .focusout
+        else
+            return null;
+        const control: Edit.Control = if (input.menu_open) .menu else if (input.grip) .grip else switch (field orelse return native) {
+            .title => .text,
+            .notes => .multiline,
+            else => .choice,
+        };
+        return .{ .edit = Edit.decide(.{ .event = event, .control = control, .changed = input.changed, .valid = input.valid }) };
+    }
+    return if (index != null and s.selected != input.id) .select else native;
+}
+
+// Borrowed by this mount until the next observation. This private ABI uses
+// scalar DOM facts plus an event or key name and returns a finite JSON tag.
+var row_buffer: [64]u8 = undefined;
+pub export fn getRowBuffer() usize {
+    return @intFromPtr(&row_buffer);
+}
+pub export fn rowEvent(length: u32, id: u32, kind: u32, action: u32, grip: u32, menu: u32, modified: u32, composing: u32, changed: u32, valid: u32) u32 {
+    if (length == 0 or length > row_buffer.len or id >= 10000 or grip | menu | modified | composing | changed | valid > 1) return 0;
+    const event = row_buffer[0..length];
+    if (!std.unicode.utf8ValidateSlice(event)) return 0;
+    const intent = rowIntent(&state, .{
+        .event = event,
+        .id = id,
+        .kind = kind,
+        .action = if (action == 0) null else std.enums.fromInt(Action, action) orelse return 0,
+        .grip = grip != 0,
+        .menu_open = menu != 0,
+        .modified = modified != 0,
+        .composing = composing != 0,
+        .changed = changed != 0,
+        .valid = valid != 0,
+    }) orelse return 0;
+    const result = std.fmt.bufPrint(&row_buffer, "\"{s}\"", .{intent.name()}) catch return 0;
+    return @intCast(result.len);
+}
+
+fn expectIntent(input: RowEvent, expected: []const u8) !void {
+    const intent = rowIntent(&state, input) orelse return error.MissingIntent;
+    try std.testing.expectEqualStrings(expected, intent.name());
+}
+
+test "row events select visible identities, project notes and focus adjacent controls" {
+    _ = init();
+    try expectIntent(.{ .event = "focusin", .id = 3 }, "native");
+    try expectIntent(.{ .event = "focusin", .id = 5 }, "select");
+    try expectIntent(.{ .event = "click", .id = 5 }, "select");
+    try expectIntent(.{ .event = "click", .id = 5, .action = .up }, "native");
+    try expectIntent(.{ .event = "click", .id = 5, .action = .up, .menu_open = true }, "dismiss");
+    _ = dispatch(@backingInt(Action.notes), 5);
+    try expectIntent(.{ .event = "click", .id = 5, .action = .notes }, "focus_notes");
+    try std.testing.expect(state.tasks[4].notes_open);
+    _ = dispatch(@backingInt(Action.notes), 5);
+    try expectIntent(.{ .event = "click", .id = 5, .action = .notes }, "native");
+    _ = dispatch(@backingInt(Action.remove), 5);
+    try expectIntent(.{ .event = "click", .id = 5, .action = .remove }, "focus_menu");
+    try expectIntent(.{ .event = "focusin", .id = 5 }, "native");
+    _ = dispatch(@backingInt(Action.filter), 2);
+    _ = dispatch(@backingInt(Action.complete), 3);
+    try expectIntent(.{ .event = "click", .id = 3, .action = .complete }, "focus_check");
+    inputForTest(Field.status.kind(4), "done");
+    try expectIntent(.{ .event = "detached", .id = 4, .kind = Field.status.kind(4) }, "focus_status");
+    inputForTest(Field.status.kind(7), "done");
+    try expectIntent(.{ .event = "detached", .id = 7, .kind = Field.status.kind(7) }, "focus_add");
+    state.next_id = 10000;
+    try expectIntent(.{ .event = "detached", .id = 7, .kind = Field.status.kind(7) }, "focus_clear");
+}
+
+test "row observations route typed commands and reject invalid input without rendering" {
+    const initial = init();
+    try expectIntent(.{ .event = "key:Escape", .id = 3, .menu_open = true }, "dismiss");
+    try expectIntent(.{ .event = "key:ArrowDown", .id = 3, .grip = true }, "down");
+    try expectIntent(.{ .event = "key:ArrowDown", .id = 3, .kind = Field.title.kind(3) }, "native");
+    try expectIntent(.{ .event = "key:Enter", .id = 3, .kind = Field.notes.kind(3), .changed = true }, "native");
+    try expectIntent(.{ .event = "key:Enter", .id = 3, .kind = Field.notes.kind(3), .modified = true, .changed = true }, "submit");
+    try expectIntent(.{ .event = "key:Enter", .id = 3, .kind = Field.title.kind(3), .composing = true, .changed = true }, "native");
+    try expectIntent(.{ .event = "change", .id = 3, .kind = Field.title.kind(3), .changed = true, .valid = false }, "restore");
+    try expectIntent(.{ .event = "focusout", .id = 3, .kind = Field.title.kind(3), .changed = true }, "commit");
+    try std.testing.expect(rowIntent(&state, .{ .event = "change", .id = 3, .kind = Field.title.kind(5) }) == null);
+    try std.testing.expect(rowIntent(&state, .{ .event = "unknown", .id = 3 }) == null);
+    @memcpy(row_buffer[0..5], "click");
+    try std.testing.expectEqual(0, rowEvent(row_buffer.len + 1, 4, 0, 0, 0, 0, 0, 0, 0, 0));
+    try std.testing.expectEqual(0, rowEvent(5, 4, 0, 0, 0, 0, 0, 0, 0, 2));
+    try std.testing.expectEqual(0, rowEvent(5, 4, 0, 900, 0, 0, 0, 0, 0, 0));
+    const length = rowEvent(5, 4, 0, 0, 0, 0, 0, 0, 0, 1);
+    try std.testing.expectEqualStrings("\"select\"", row_buffer[0..length]);
+    try std.testing.expectEqual(initial, getRenderLength());
+    try std.testing.expectEqual(3, state.selected);
+}
 
 fn displayOrder(s: *const State, indices: *[max_tasks]usize) []const usize {
     var count: usize = 0;
@@ -282,6 +441,7 @@ fn render(input: struct { candidate: State, mode: gui.patch.RenderMode }) u32 {
             .initials = initials[task.owner],
             .title_kind = Field.title.kind(task.id),
             .notes_kind = Field.notes.kind(task.id),
+            .notes_open = task.notes_open,
             .status_kind = Field.status.kind(task.id),
             .priority_kind = Field.priority.kind(task.id),
             .owner_kind = Field.owner.kind(task.id),
@@ -347,7 +507,7 @@ fn render(input: struct { candidate: State, mode: gui.patch.RenderMode }) u32 {
         },
         .metric_planned = Metric{ .label = "To do", .value = std.fmt.bufPrint(&planned_value, "{d}", .{counts[0]}) catch unreachable, .note = "Ready when you are", .icon = "workspace-icons.svg#arrow", .progress = progress },
         .activity = activity[0..s.activity_len],
-        .actions = .{ .complete = Action.complete, .filter = Action.filter, .add = Action.add, .remove = Action.remove, .up = Action.up, .down = Action.down, .reset = Action.reset, .clear = Action.clear, .font_decrease = Action.font_decrease, .font_increase = Action.font_increase },
+        .actions = .{ .complete = Action.complete, .filter = Action.filter, .add = Action.add, .remove = Action.remove, .up = Action.up, .down = Action.down, .notes = Action.notes, .reset = Action.reset, .clear = Action.clear, .font_decrease = Action.font_decrease, .font_increase = Action.font_increase },
         .inputs = .{ .search = Input.search, .sort = Input.sort },
     });
     if (html.failed or stream.failed) {
@@ -379,6 +539,10 @@ pub export fn dispatch(action_id: u32, value: i32) u32 {
     switch (action) {
         .select => if (row != null) {
             next.selected = @intCast(value);
+        },
+        .notes => if (row) |i| {
+            next.selected = next.tasks[i].id;
+            next.tasks[i].notes_open = !next.tasks[i].notes_open;
         },
         .complete => if (row) |i| {
             next.selected = if (next.filter == 0) next.tasks[i].id else neighbor(&next, i) orelse next.tasks[i].id;

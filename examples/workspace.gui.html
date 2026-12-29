@@ -85,7 +85,7 @@
               <h2 id="task-heading">Project tasks</h2>
               <span class="count-badge" :text="$total"></span>
             </div>
-            <button class="button primary" data-add-task :on-click="$actions.add" disabled="$add_disabled"><span aria-hidden="true">＋</span> Add task </button>
+            <button class="button primary" data-add-task data-row-focus="focus_add" :on-click="$actions.add" disabled="$add_disabled"><span aria-hidden="true">＋</span> Add task </button>
           </div>
           <div class="task-filters" aria-label="Task status filters">
             <button aria-pressed="$all_active" :on-click="$actions.filter" data-value="0"> All tasks </button>
@@ -119,15 +119,15 @@
                 </tr>
               </thead>
               <tbody :loop="$rows" :key="id" :limit="24">
-                <tr data-task="$item.id" data-selected="$item.selected" data-status="$item.status">
+                <tr data-task="$item.id" data-selected="$item.selected" data-status="$item.status" data-notes-open="$item.notes_open">
                   <td class="task-name-col">
                     <div class="task-cell">
                       <button class="task-grip" data-drag draggable="$item.draggable" disabled="$item.move_disabled" title="$item.move_hint" aria-label="$item.move_hint">⠿</button>
-                      <button class="task-check" :on-click="$actions.complete" data-value="$item.id" aria-label="$item.toggle_label" aria-pressed="$item.done">
+                      <button class="task-check" data-row-focus="focus_check" :on-click="$actions.complete" data-value="$item.id" aria-label="$item.toggle_label" aria-pressed="$item.done">
                         <svg class="icon" aria-hidden="true"><use href="workspace-icons.svg#check"></use></svg>
                       </button>
                       <div class="task-name">
-                        <input class="task-title" aria-label="Task name" data-inspect-label="Name" data-field="title" data-edit-kind="$item.title_kind" maxlength="48" required pattern=".*\S.*" title="Enter a task name" placeholder="Task name" :value="$item.title">
+                        <input class="task-title" aria-label="Task name" data-inspect-label="Name" data-field="title" data-row-focus="focus_name" data-select-all data-edit-kind="$item.title_kind" maxlength="48" required pattern=".*\S.*" title="Enter a task name" placeholder="Task name" :value="$item.title">
                         <small :text="$item.code"></small>
                       </div>
                     </div>
@@ -135,7 +135,7 @@
                   <td class="status-col">
                     <label class="status-badge" data-status="$item.status">
                       <span class="status-dot"></span>
-                      <select aria-label="Status" data-inspect-label="Status" data-field="status" data-edit-kind="$item.status_kind" :value="$item.status">
+                      <select aria-label="Status" data-inspect-label="Status" data-field="status" data-row-focus="focus_status" data-edit-kind="$item.status_kind" :value="$item.status">
                         <option value="planned">To do</option>
                         <option value="active">In progress</option>
                         <option value="done">Done</option>
@@ -164,9 +164,9 @@
                   </td>
                   <td class="actions-col">
                     <div class="task-actions">
-                      <button class="icon-button" data-notes-toggle aria-expanded="false">Notes</button>
+                      <button class="icon-button" data-notes-toggle aria-expanded="$item.notes_open" :on-click="$actions.notes" data-value="$item.id">Notes</button>
                       <details class="task-menu">
-                        <summary aria-label="Task actions" title="Task actions">⋯</summary>
+                        <summary data-row-focus="focus_menu" aria-label="Task actions" title="Task actions">⋯</summary>
                         <div>
                           <button data-move="up" :on-click="$actions.up" data-value="$item.id" disabled="$item.up_disabled" title="$item.move_hint">
                             <svg class="icon" aria-hidden="true"><use href="workspace-icons.svg#arrow-up"></use></svg> Move up
@@ -181,8 +181,8 @@
                       </details>
                     </div>
                   </td>
-                  <td class="notes-cell" colspan="5" hidden>
-                    <textarea aria-label="Notes" data-inspect-label="Notes" data-field="notes" data-edit-kind="$item.notes_kind" rows="3" maxlength="256" placeholder="Add notes…" :value="$item.notes"></textarea>
+                  <td class="notes-cell" colspan="5" :visible="$item.notes_open">
+                    <textarea aria-label="Notes" data-inspect-label="Notes" data-field="notes" data-row-focus="focus_notes" data-edit-kind="$item.notes_kind" rows="3" maxlength="256" placeholder="Add notes…" :value="$item.notes"></textarea>
                   </td>
                 </tr>
               </tbody>
@@ -192,7 +192,7 @@
             <svg class="icon" aria-hidden="true"><use href="workspace-icons.svg#search"></use></svg>
             <h3>No tasks here yet</h3>
             <p>Try another search or filter, or make room for a new idea.</p>
-            <button class="button secondary" :on-click="$actions.clear">Clear filters</button>
+            <button class="button secondary" data-row-focus="focus_clear" :on-click="$actions.clear">Clear filters</button>
           </div>
           <div class="table-footer">
             <span :text="$row_count"></span>

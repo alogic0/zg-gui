@@ -436,6 +436,61 @@ test "browser workspace: cancel, commit, Tab and filter keep edits with the corr
     );
 }
 
+test "browser workspace: composing text, invalid changes and multiline edits use the typed control policy" {
+    var guard = try Harness.getSession(std.testing.allocator, std.testing.io);
+    defer guard.deinit();
+    try openWorkspace(&guard);
+    try guard.evalCheck(
+        \\const row = document.querySelector('tr[data-selected=true]');
+        \\const title = row.querySelector('.task-title');
+        \\const notes = row.querySelector('textarea');
+        \\const original = title.value;
+        \\const key = (input, key, options = {}) => {
+        \\  const event = new KeyboardEvent('keydown', {key, bubbles:true, cancelable:true, ...options});
+        \\  input.dispatchEvent(event);
+        \\  return event.defaultPrevented;
+        \\};
+        \\title.focus();
+        \\title.value = 'Draft 文';
+        \\assert.ok(!key(title, 'Enter', {isComposing:true}));
+        \\assert.ok(!key(title, 'Escape', {isComposing:true}));
+        \\assert.equal(document.activeElement, title);
+        \\assert.equal(title.value, 'Draft 文');
+        \\assert.ok(!document.querySelector('#activity').textContent.includes(title.value));
+        \\title.value = '   ';
+        \\assert.ok(key(title, 'Enter'));
+        \\assert.equal(document.activeElement, title);
+        \\assert.ok(!title.validity.valid);
+        \\title.blur();
+        \\assert.equal(title.value, original);
+        \\row.querySelector('[data-notes-toggle]').click();
+        \\assert.equal(document.activeElement, notes);
+        \\notes.value = 'Keep both lines\nSecond line';
+        \\assert.ok(!key(notes, 'Enter'));
+        \\assert.equal(document.activeElement, notes);
+        \\assert.ok(key(notes, 'Enter', {ctrlKey:true}));
+        \\assert.ok(document.activeElement !== notes);
+        \\notes.focus();
+        \\notes.value = 'Abandon this';
+        \\assert.ok(key(notes, 'Escape'));
+        \\assert.equal(notes.value, 'Keep both lines\nSecond line');
+        \\const status = row.querySelector('[data-field=status]');
+        \\document.querySelector('.task-filters [data-value="2"]').click();
+        \\const neighbor = row.nextElementSibling;
+        \\status.focus();
+        \\status.value = 'done';
+        \\status.dispatchEvent(new Event('change', {bubbles:true}));
+        \\assert.ok(!row.isConnected);
+        \\assert.equal(document.activeElement, neighbor.querySelector('[data-field=status]'));
+        \\for (const item of document.querySelectorAll('tr[data-task]')) {
+        \\  item.querySelector('summary').click();
+        \\  item.querySelector('[data-delete]').click();
+        \\}
+        \\assert.equal(document.querySelectorAll('tr[data-task]').length, 0);
+        \\assert.equal(document.activeElement, document.querySelector('[data-add-task]'));
+    );
+}
+
 test "browser workspace: keyboard and drag moves retain row controls and notes, with deletion via the row menu" {
     var guard = try Harness.getSession(std.testing.allocator, std.testing.io);
     defer guard.deinit();
