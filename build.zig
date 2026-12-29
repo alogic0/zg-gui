@@ -74,6 +74,32 @@ pub fn build(b: *std.Build) void {
 
     if (b.isRoot()) {
         const architecture = b.step("check-architecture", "Check framework imports and browser modules");
+        // Consumers also copy web/ directly. Keep that directory self-contained.
+        const browser_target = b.resolveTargetQuery(.{ .cpu_arch = .wasm32, .os_tag = .freestanding });
+        const behavior = b.addExecutable(.{
+            .name = "behavior",
+            .root_module = b.createModule(.{
+                .root_source_file = b.path("tools/behavior.zig"),
+                .target = browser_target,
+                .optimize = .small,
+                .strip = true,
+                .imports = &.{.{ .name = "zg_gui", .module = b.createModule(.{
+                    .root_source_file = b.path("src/root.zig"),
+                    .target = browser_target,
+                    .optimize = .small,
+                }) }},
+            }),
+        });
+        behavior.entry = .disabled;
+        behavior.rdynamic = true;
+        behavior.export_memory = true;
+        behavior.stack_size = 16 * 1024;
+        const update = b.addUpdateSourceFiles();
+        update.addCopyFileToSource(behavior.getEmittedBin(), "web/behavior.wasm");
+        b.step("update-behavior", "Regenerate the shared browser Wasm module").dependOn(&update.step);
+        const verify = b.addCheckFile(behavior.getEmittedBin(), .{ .expected_exact = @embedFile("web/behavior.wasm") });
+        verify.setName("Verify web/behavior.wasm (run zig build update-behavior after edits)");
+        architecture.dependOn(&verify.step);
         if (b.lazyDependency("source_audit", .{ .target = b.graph.host, .optimize = .debug })) |audit| {
             const imports = b.addRunArtifact(audit.artifact("zig-source-audit"));
             imports.addArgs(&.{ "--root", ".", "--include", "src", "--rules", "tools/architecture.json" });

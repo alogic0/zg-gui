@@ -1,0 +1,35 @@
+//! Exercise both public installation paths without relying on the example site.
+const std = @import("std");
+const gui = @import("zg_gui");
+
+pub fn build(b: *std.Build) void {
+    const dep = b.dependency("zg_gui", .{ .target = b.graph.host, .@"static-only" = true });
+    const files = b.addWriteFiles();
+    const app = b.addExecutable(.{ .name = "fixture", .root_module = b.createModule(.{
+        .root_source_file = files.add("fixture.zig", "export fn fixture() void {}"),
+        .target = b.resolveTargetQuery(.{ .cpu_arch = .wasm32, .os_tag = .freestanding }),
+        .optimize = .small,
+    }) });
+    app.entry = .disabled;
+    app.rdynamic = true;
+    gui.addWebApp(b, .{ .dependency = dep, .artifact = app });
+    const site = gui.addStaticSite(b, .{
+        .dependency = dep,
+        .app = .{ .artifact = app },
+        .pages = &.{.{ .path = "guide/index.html", .source = files.add("index.html", "@assets@/gui/") }},
+    });
+    b.installDirectory(.{ .source_dir = site, .install_dir = .prefix, .install_subdir = "site" });
+
+    const options = b.addOptions();
+    options.addOptionPathUntracked("prefix", .{ .relative = .{ .base = .install_prefix } });
+    const tests = b.addTest(.{ .root_module = b.createModule(.{
+        .root_source_file = b.path("check.zig"),
+        .target = b.graph.host,
+    }) });
+    tests.root_module.addOptions("install", options);
+    tests.root_module.addAnonymousImport("behavior", .{ .root_source_file = dep.path("web/behavior.wasm") });
+    const run = b.addRunArtifact(tests);
+    run.has_side_effects = true;
+    run.step.dependOn(b.getInstallStep());
+    b.step("test", "Verify fixed and revisioned browser assets").dependOn(&run.step);
+}

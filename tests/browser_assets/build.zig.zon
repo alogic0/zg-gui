@@ -1,0 +1,8 @@
+.{
+    .name = .browser_assets_consumer,
+    .fingerprint = 0x4354cf6afd856bd5,
+    .version = "0.0.0",
+    .minimum_zig_version = "0.17.1",
+    .dependencies = .{ .zg_gui = .{ .path = "../.." } },
+    .paths = .{ "build.zig", "build.zig.zon", "check.zig" },
+}

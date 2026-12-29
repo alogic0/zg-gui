@@ -24,8 +24,10 @@ app.root_module.addImport("zg_gui", gui.module("zg_gui"));
 ```
 
 Copy/install the package's `web` directory next to your browser entrypoint and
-WASM file, preserving the relative JavaScript imports. Use your own HTML and CSS.
-No npm package is required at runtime; these are plain browser ES modules.
+WASM file, preserving the relative JavaScript imports. Keep `behavior.wasm`
+beside `dom.js` and deploy them together. The host loads this small shared
+module before creating the first DOM host. Use your own HTML and CSS.
+No npm package is required at runtime.
 
 For applications that need no custom browser startup, use the public
 [`addWebApp` build helper and shared entry point](browser-startup.md). It installs

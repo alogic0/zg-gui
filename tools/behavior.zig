@@ -1,0 +1,51 @@
+//! Private synchronous ABI for the shared DOM host. No application state is
+//! retained here. Each decision borrows its input until it returns.
+const gui = @import("zg_gui");
+const Keyboard = gui.browser.Keyboard;
+const std = @import("std");
+
+var key_bytes: [Keyboard.max_key_bytes]u8 = undefined;
+var text_bytes: [Keyboard.max_declaration_bytes]u8 = undefined;
+
+export fn keyBuffer() usize {
+    return @intFromPtr(&key_bytes);
+}
+export fn textBuffer() usize {
+    return @intFromPtr(&text_bytes);
+}
+export fn keyCapacity() u32 {
+    return key_bytes.len;
+}
+export fn textCapacity() u32 {
+    return text_bytes.len;
+}
+
+fn key(length: u32, flags: u32) ?Keyboard.Key {
+    if (length == 0 or length > key_bytes.len or flags > 127) return null;
+    return .{
+        .key = key_bytes[0..length],
+        .ctrl = flags & 1 != 0,
+        .meta = flags & 2 != 0,
+        .alt = flags & 4 != 0,
+        .shift = flags & 8 != 0,
+        .composing = flags & 16 != 0,
+        .prevented = flags & 32 != 0,
+        .editing = flags & 64 != 0,
+    };
+}
+
+export fn matches(length: u32, flags: u32, size: u32) bool {
+    if (size > text_bytes.len) return false;
+    return Keyboard.matches(.{ .event = key(length, flags) orelse return false, .declaration = text_bytes[0..size] });
+}
+
+export fn rove(length: u32, flags: u32, size: u32, count: u32, current: i32) i32 {
+    if (size > text_bytes.len or current < -1 or count > std.math.maxInt(i32)) return -1;
+    const index = Keyboard.rove(.{
+        .event = key(length, flags) orelse return -1,
+        .orientation = text_bytes[0..size],
+        .count = count,
+        .current = if (current < 0) null else @intCast(current),
+    }) orelse return -1;
+    return @intCast(index);
+}

@@ -30,6 +30,10 @@ jobs:
           test "$(zig version)" = "$(cat .zigversion)"
           zig build check-architecture -j2 --summary line
 
+      - name: Verify browser assets in a consuming package
+        working-directory: tests/browser_assets
+        run: zig build test -j2 --summary line
+
       - name: Run native and browser regression tests
         run: zig build test-all -Ddiagrams=true -j2 --summary line -Dtest-browser-path=/opt/zg-gui-cft/chrome-linux64/chrome
 

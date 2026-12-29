@@ -236,7 +236,7 @@ test "browser workspace: entry, modules and Wasm load one revision under a subpa
     try openWorkspace(&guard);
     try guard.evalCheck(
         \\const assets = performance.getEntriesByType('resource').map(r => new URL(r.name));
-        \\const expected = ['workspace.js','workspace-session.js','workspace-inspector.js','workspace.wasm','workspace.css'];
+        \\const expected = ['workspace.js','workspace-session.js','workspace-inspector.js','workspace.wasm','workspace.css','dom.js','behavior.wasm'];
         \\const versions = new Set();
         \\for (const file of expected) {
         \\  const matches = assets.filter(url => url.pathname === '/web/' + file);

@@ -1,6 +1,31 @@
 import { createNodeRegistry } from './node-registry.js';
 import { localDatetime, localTimeLabel, applyInitialTimeFormats } from './local-datetime.js';
 
+// All DOM hosts in this module share a stateless Zig instance. Keep the
+// module importable on failure so startup can report errors on the app root.
+async function loadBehavior() {
+  const url = new URL('./behavior.wasm', import.meta.url);
+  url.search = new URL(import.meta.url).search;
+  const response = await fetch(url, { redirect: 'error' });
+  if (!response.ok) throw new Error('Browser behavior Wasm failed: ' + response.status);
+  const { instance: { exports: api } } = await WebAssembly.instantiate(await response.arrayBuffer());
+  const key = new Uint8Array(api.memory.buffer, api.keyBuffer(), api.keyCapacity());
+  const text = new Uint8Array(api.memory.buffer, api.textBuffer(), api.textCapacity());
+  return { api, key, text };
+}
+
+const behavior = await loadBehavior().catch(error => ({ error }));
+const encoder = new TextEncoder();
+function write(buffer, text) {
+  const { read, written } = encoder.encodeInto(text, buffer);
+  return read === text.length ? written : -1;
+}
+
+function keyFlags(event, editing) {
+  return +event.ctrlKey | event.metaKey << 1 | event.altKey << 2 | event.shiftKey << 3 |
+    event.isComposing << 4 | event.defaultPrevented << 5 | editing << 6;
+}
+
 const decoder = new TextDecoder('utf-8');
 function toText(payload) {
   if (typeof payload === 'string') return payload;
@@ -35,6 +60,8 @@ export function calculateWindowSlice({ scrollTop = 0, viewportHeight = 0, itemHe
 // Only this module writes the DOM after initialization. Hooks bind host-owned
 // capabilities to explicitly introduced subtrees; they do not choose UI state.
 export function createDomHost({ root, onStructure = () => {}, onPatch = () => {} }) {
+  if (behavior.error) throw behavior.error;
+  const { api } = behavior;
   const document = root.ownerDocument;
   const window = document.defaultView;
   let patchTextFocus = null;
@@ -354,6 +381,11 @@ export function createDomHost({ root, onStructure = () => {}, onPatch = () => {}
 
   let previousActiveElement = null;
 
+  function eligible(el) {
+    return el instanceof window.HTMLElement && !el.matches(':disabled,[disabled],[aria-disabled=true]') &&
+      !el.closest('[hidden],[inert]') && el.checkVisibility({ visibilityProperty: true });
+  }
+
   function getFocusableElements(container) {
     const selector = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
     return Array.from(container.querySelectorAll(selector)).filter(el => {
@@ -403,67 +435,31 @@ export function createDomHost({ root, onStructure = () => {}, onPatch = () => {}
       }
     }
 
-    // 2. Roving tabindex navigation in containers (menus, toolbars, tablists)
-    const targetElement = (document.activeElement && root.contains(document.activeElement) ? document.activeElement : null) || event.target;
-    const rovingContainer = targetElement?.closest?.('[data-roving-tabindex]');
-    if (rovingContainer && root.contains(rovingContainer)) {
-      const orientation = rovingContainer.getAttribute('data-roving-tabindex') || 'horizontal';
-      const isHorizontal = orientation === 'horizontal';
-      const isNext = (isHorizontal && event.key === 'ArrowRight') || (!isHorizontal && event.key === 'ArrowDown');
-      const isPrev = (isHorizontal && event.key === 'ArrowLeft') || (!isHorizontal && event.key === 'ArrowUp');
-      const isHome = event.key === 'Home';
-      const isEnd = event.key === 'End';
-
-      if (isNext || isPrev || isHome || isEnd) {
-        const items = Array.from(rovingContainer.querySelectorAll('[role="tab"], [role="menuitem"], button, [data-roving-item]'))
-          .filter(el => el instanceof window.HTMLElement && !el.hidden && !el.hasAttribute('disabled') && !el.closest('[hidden]'));
-        if (items.length > 0) {
-          event.preventDefault();
-          const currentIndex = items.indexOf(document.activeElement);
-          let targetIndex = 0;
-          if (isHome) {
-            targetIndex = 0;
-          } else if (isEnd) {
-            targetIndex = items.length - 1;
-          } else if (isNext) {
-            targetIndex = currentIndex >= 0 ? (currentIndex + 1) % items.length : 0;
-          } else if (isPrev) {
-            targetIndex = currentIndex > 0 ? currentIndex - 1 : items.length - 1;
-          }
-          for (const item of items) {
-            item.setAttribute('tabindex', '-1');
-          }
-          items[targetIndex].setAttribute('tabindex', '0');
-          items[targetIndex].focus({ preventScroll: true });
-          return;
-        }
+    const target = root.contains(document.activeElement) ? document.activeElement : event.target;
+    const editing = el => el instanceof window.HTMLElement &&
+      (el.isContentEditable || el.matches('textarea, select, input:not([type=button],[type=submit],[type=reset],[type=checkbox],[type=radio])'));
+    const flags = keyFlags(event, editing(target) || editing(event.target));
+    const length = write(behavior.key, event.key);
+    if (length <= 0) return;
+    const group = target?.closest?.('[data-roving-tabindex]');
+    if (group && root.contains(group)) {
+      const items = [...group.querySelectorAll('[role="tab"], [role="menuitem"], button, [data-roving-item]')]
+        .filter(item => eligible(item) && item.closest('[data-roving-tabindex]') === group);
+      const size = write(behavior.text, group.dataset.rovingTabindex);
+      const index = api.rove(length, flags, size, items.length, items.indexOf(document.activeElement));
+      if (index >= 0 && index < items.length) {
+        event.preventDefault();
+        for (const item of items) item.tabIndex = item === items[index] ? 0 : -1;
+        items[index].focus({ preventScroll: true });
+        return;
       }
     }
-
-    // 3. Declarative hotkeys ([data-hotkey])
-    const isTextEditing = (event.target instanceof window.HTMLInputElement && ['text', 'search', 'tel', 'url', 'password', 'email', 'number'].includes(event.target.type))
-      || event.target instanceof window.HTMLTextAreaElement
-      || event.target?.isContentEditable;
-
-    const parts = [];
-    if (event.ctrlKey || event.metaKey) parts.push('ctrl');
-    if (event.altKey) parts.push('alt');
-    if (event.shiftKey && event.key.length > 1) parts.push('shift');
-    parts.push(event.key.toLowerCase());
-    const combo = parts.join('+');
-
-    if (!isTextEditing || event.ctrlKey || event.metaKey || event.altKey || event.key === 'Escape') {
-      const candidates = Array.from(root.querySelectorAll('[data-hotkey]')).filter(el => {
-        return el instanceof window.HTMLElement && !el.hidden && !el.closest('[hidden]') && !el.hasAttribute('disabled');
-      });
-      for (const candidate of candidates) {
-        const declared = (candidate.getAttribute('data-hotkey') || '').toLowerCase().split(',').map(s => s.trim());
-        if (declared.includes(combo)) {
-          event.preventDefault();
-          candidate.click();
-          return;
-        }
-      }
+    for (const candidate of root.querySelectorAll('[data-hotkey]')) {
+      const size = write(behavior.text, candidate.dataset.hotkey);
+      if (api.matches(length, flags, size) !== 1 || !eligible(candidate)) continue;
+      event.preventDefault();
+      candidate.click();
+      return;
     }
   }
 

@@ -54,9 +54,11 @@ const Workspace = struct {
     example: Size = .{},
     scripts: Size = .{},
     wasm: Size = .{},
+    behavior: Size = .{},
 
     fn record(self: *Workspace, path: []const u8, size: Size) void {
         if (std.mem.eql(u8, path, "workspace.wasm")) self.wasm = size;
+        if (std.mem.eql(u8, path, "behavior.wasm")) self.behavior = size;
         for (modules, 0..) |module, i| {
             if (module.workspace == .unused or !std.mem.eql(u8, path, module.name)) continue;
             self.installed[i] = true;
@@ -67,7 +69,7 @@ const Workspace = struct {
     }
 
     fn report(self: *const Workspace, out: *std.Io.Writer) !void {
-        if (self.wasm.bytes == 0) return error.BuildExamplesFirst;
+        if (self.wasm.bytes == 0 or self.behavior.bytes == 0) return error.BuildExamplesFirst;
         for (modules, self.installed) |module, installed| {
             if (module.workspace != .unused and !installed) {
                 std.debug.print("Missing workspace asset {s}. Rebuild the examples.\n", .{module.name});
@@ -77,8 +79,9 @@ const Workspace = struct {
         try out.writeAll("\n     bytes       gzip  workspace totals\n");
         try self.example.print(out, "example JS (included in page JS)");
         try self.scripts.print(out, "page JS");
-        try self.wasm.print(out, "page Wasm");
-        try self.scripts.add(self.wasm).print(out, "page JS + Wasm");
+        const total_wasm = self.wasm.add(self.behavior);
+        try total_wasm.print(out, "page Wasm");
+        try self.scripts.add(total_wasm).print(out, "page JS + Wasm");
     }
 };
 
@@ -116,10 +119,11 @@ pub fn main(init: std.process.Init) !void {
 test "workspace totals include shared assets once and omit unrelated examples" {
     var workspace: Workspace = .{};
     const sample: Size = .{ .bytes = 10, .gzip = 7 };
-    for ([_][]const u8{ "workspace.js", "runtime.js", "charts.js", "demo.wasm", "nested/workspace.js", "workspace.wasm" }) |path|
+    for ([_][]const u8{ "workspace.js", "runtime.js", "charts.js", "demo.wasm", "nested/workspace.js", "workspace.wasm", "behavior.wasm" }) |path|
         workspace.record(path, sample);
     try std.testing.expectEqual(sample, workspace.example);
     try std.testing.expectEqual(sample, workspace.wasm);
+    try std.testing.expectEqual(sample, workspace.behavior);
     try std.testing.expectEqual(sample.add(sample), workspace.scripts);
 }
 

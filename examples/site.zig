@@ -57,7 +57,7 @@ fn workspacePage(b: *std.Build, html: []const u8) []const u8 {
         "workspace.zig",     "workspace.gui.html",         "workspace-metric.gui.html",
         "inspector.zig",     "inspector_view.zig",         "inspector.gui.html",
         "web/workspace.js",  "web/workspace-inspector.js", "web/workspace-session.js",
-        "web/workspace.css",
+        "web/workspace.css", "../web/dom.js",              "../web/behavior.wasm",
     }) |path| version.update(@embedFile(path));
     return std.mem.replaceOwned(u8, b.allocator, html, "@workspace@", b.fmt("{x}", .{version.final()})) catch @panic("out of memory");
 }

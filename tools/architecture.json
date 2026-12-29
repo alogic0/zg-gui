@@ -26,6 +26,7 @@
     "domains": [
       {"name": "public-api", "root": "src/root.zig"},
       {"name": "browser", "root": "src/browser.zig"},
+      {"name": "browser-keyboard", "root": "src/browser_keyboard.zig"},
       {"name": "charts", "root": "src/charts.zig"},
       {"name": "charts-tests", "root": "src/charts_test.zig"},
       {"name": "compact-key", "root": "src/compact_key.zig"},

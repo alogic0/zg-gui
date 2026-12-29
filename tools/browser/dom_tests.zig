@@ -1095,3 +1095,94 @@ test "observed sizes: queued delivery coalesces and stops for removed or dispose
         \\return true;
     );
 }
+
+test "browser dom: shortcuts distinguish Shift, permit Meta aliases and leave text editing alone" {
+    var guard = try Harness.getSession(std.testing.allocator, std.testing.io);
+    defer guard.deinit();
+    try guard.goto("/dom.js");
+    try guard.evalCheck(
+        \\const { createDomHost } = await import('/dom.js');
+        \\const root = document.createElement('main'); document.body.append(root);
+        \\const dom = createDomHost({ root });
+        \\dom.initialize(`
+        \\  <div hidden><button data-hotkey="ctrl+k">Hidden</button></div>
+        \\  <button disabled data-hotkey="ctrl+k">Disabled</button>
+        \\  <button id="plain" data-hotkey="Ctrl+K, alt+n">Search</button>
+        \\  <button id="shifted" data-hotkey="ctrl+shift+k">Search all</button>
+        \\  <button id="single" data-hotkey="k">Key</button>
+        \\  <input value="Draft">
+        \\`);
+        \\const clicks = [];
+        \\root.addEventListener('click', e => clicks.push(e.target.id));
+        \\const key = (node, key, options = {}, canceled = false) => {
+        \\  const event = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true, ...options });
+        \\  if (canceled) event.preventDefault();
+        \\  node.dispatchEvent(event);
+        \\  return event.defaultPrevented;
+        \\};
+        \\const input = root.querySelector('input');
+        \\input.focus(); input.setSelectionRange(1, 3);
+        \\assert.ok(!key(input, 'k'));
+        \\assert.ok(!key(input, 'k', { ctrlKey: true, isComposing: true }));
+        \\key(input, 'k', { ctrlKey: true }, true);
+        \\assert.ok(!key(input, 'k', { ctrlKey: true, altKey: true }));
+        \\assert.deepEqual(clicks, []);
+        \\assert.ok(key(input, 'K', { ctrlKey: true, shiftKey: true }));
+        \\assert.ok(key(input, 'k', { metaKey: true }));
+        \\assert.ok(key(input, 'n', { altKey: true }));
+        \\assert.deepEqual(clicks, ['shifted', 'plain', 'plain']);
+        \\assert.equal(document.activeElement, input);
+        \\assert.deepEqual([input.value, input.selectionStart, input.selectionEnd], ['Draft', 1, 3]);
+        \\input.blur();
+        \\assert.ok(key(root, 'k'));
+        \\assert.equal(clicks.at(-1), 'single');
+        \\dom.dispose();
+        \\assert.ok(!key(root, 'k', { ctrlKey: true }));
+        \\assert.equal(clicks.length, 4);
+        \\root.remove();
+    );
+}
+
+test "browser dom: roving navigation skips unavailable items and respects the declared axis" {
+    var guard = try Harness.getSession(std.testing.allocator, std.testing.io);
+    defer guard.deinit();
+    try guard.goto("/dom.js");
+    try guard.evalCheck(
+        \\const { createDomHost } = await import('/dom.js');
+        \\const root = document.createElement('main'); document.body.append(root);
+        \\const dom = createDomHost({ root });
+        \\dom.initialize(`
+        \\  <nav data-roving-tabindex="vertical" data-node-id="1">
+        \\    <button tabindex="0">First</button>
+        \\    <button disabled tabindex="-1">Disabled</button>
+        \\    <div hidden><button tabindex="-1">Hidden</button></div>
+        \\    <button tabindex="-1">Last</button>
+        \\    <textarea>Draft</textarea>
+        \\  </nav>
+        \\`);
+        \\const [first, disabled, hidden, last] = root.querySelectorAll('button');
+        \\const key = (key, options = {}) => !document.activeElement.dispatchEvent(
+        \\  new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true, ...options }));
+        \\first.focus();
+        \\assert.ok(!key('ArrowRight'));
+        \\assert.ok(!key('ArrowDown', { isComposing: true }));
+        \\assert.equal(document.activeElement, first);
+        \\for (const [name, target] of [['ArrowUp', last], ['ArrowDown', first], ['End', last], ['Home', first]]) {
+        \\  assert.ok(key(name), name);
+        \\  assert.equal(document.activeElement, target, name);
+        \\  assert.equal(target.tabIndex, 0);
+        \\  assert.equal(root.querySelectorAll('button[tabindex="0"]').length, 1);
+        \\}
+        \\dom.applyPatchStream('A\t1\tdata-roving-tabindex\thorizontal\n');
+        \\assert.ok(!key('ArrowUp'));
+        \\assert.ok(key('ArrowRight'));
+        \\assert.equal(document.activeElement, last);
+        \\assert.equal(disabled.tabIndex, -1);
+        \\assert.equal(hidden.tabIndex, -1);
+        \\const editor = root.querySelector('textarea');
+        \\editor.focus();
+        \\assert.ok(!key('Home'));
+        \\assert.equal(document.activeElement, editor);
+        \\dom.dispose(); root.remove();
+    );
+}

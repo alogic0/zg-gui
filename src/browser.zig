@@ -1,6 +1,10 @@
 //! Finite post-projection browser requests. All storage belongs to the caller.
 const std = @import("std");
 const Html = @import("html.zig").Writer;
+pub const Keyboard = @import("browser_keyboard.zig").Keyboard;
+test {
+    _ = Keyboard;
+}
 pub const FocusMode = @import("patch.zig").FocusMode;
 pub const Scheme = enum { light, dark };
 pub const Guard = enum { always, if_body };

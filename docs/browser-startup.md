@@ -1,8 +1,8 @@
 # Shared browser startup
 
 Use one framework dependency for the Zig API and the browser runtime. Applications
-can own only Zig, templates, HTML and CSS; the build installs the shared JavaScript
-and a finite manifest. Existing `mount`, `load` and `createApp` remain available
+can own only Zig, templates, HTML and CSS. The build installs shared JavaScript,
+the browser behavior Wasm and a finite manifest. Existing `mount`, `load` and `createApp` remain available
 for integrations that need their own lifecycle.
 
 ## Build and HTML
@@ -25,8 +25,13 @@ The helper adds installation steps for `web/<artifact-name>.wasm`,
 {"version":1,"wasm":"./counter.wasm","browser":true,"math":false}
 ```
 
-The six core modules are runtime, DOM host, node registry, local date/time input,
-startup and auto-start. Browser requests, math surfaces and pre-paint styling are
+The six core scripts are runtime, DOM host, node registry, local date/time input,
+startup and auto-start. The DOM host loads `gui/behavior.wasm` from its own
+directory once during ES module evaluation. Every host created by that module
+shares stateless Zig decisions, including [keyboard handling](browser-keyboard.md).
+This adds a request during startup and requires WebAssembly even for a
+standalone DOM host. No application exports or manifest fields change.
+Browser requests, math surfaces and pre-paint styling are
 separately selected. Text-file controls select `.files = true`, emit manifest
 version 2 with an additional `"files":true` field, and install `file-host.js`.
 Version 2 also accepts explicit `files:false`; version 1 has no files field. A fresh installation contains only selected modules; worker

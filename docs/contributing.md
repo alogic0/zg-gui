@@ -70,6 +70,13 @@ request. Reproduce its required checks from the repository root.
    commands. To isolate that test, run
    `zig build test-browser -Dbrowser-filter='validates typed patch'`.
 
+When changing the browser decisions exported by `tools/behavior.zig`, run
+`zig build update-behavior` and commit `web/behavior.wasm` with the Zig
+sources. This keeps direct copies of the web directory usable.
+`zig build check-architecture` compares the shipped file with a fresh build.
+From `tests/browser_assets`, run `zig build test` to verify the same bytes
+reach fixed and revisioned installations through both public build helpers.
+
 After building, run `zig run tools/browser_modules.zig` for the same raw and
 gzip level 6 sizes the job summary shows for JavaScript and Wasm. The
 workspace totals count each asset once. Page JavaScript includes the

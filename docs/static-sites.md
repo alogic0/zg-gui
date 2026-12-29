@@ -67,8 +67,9 @@ Reference the two entry points from a page.
 <script type="module" src="@assets@/gui/auto-start.js"></script>
 ```
 
-The generated manifest, Wasm and selected scripts share a directory with
-your assets. Relative imports and optional modules stay within that revision.
+The generated manifest, application Wasm and selected scripts share a directory
+with your assets. The DOM host loads its sibling `gui/behavior.wasm` from that
+same revision. Relative imports and optional modules stay within that revision.
 Existing applications can continue using `addWebApp` for fixed URLs.
 
 ## Publication and limits
