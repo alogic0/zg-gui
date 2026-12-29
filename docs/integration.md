@@ -25,7 +25,7 @@ app.root_module.addImport("zg_gui", gui.module("zg_gui"));
 ```
 
 Copy/install the package's `web` directory next to your browser entrypoint and
-WASM file, preserving the relative JavaScript imports. Keep `behavior.wasm`
+WASM file, preserving the relative JavaScript imports. Keep `behavior.js` and `behavior.wasm`
 beside `dom.js` and deploy them together. The host loads this small shared
 module before creating the first DOM host. Use your own HTML and CSS.
 No npm package is required at runtime.
@@ -187,6 +187,16 @@ Optional [MathML surfaces](math.md) use an explicit provider build helper and a
 completed-projection `onPatch(root)` hook. Core consumers need neither the math
 provider nor the optional browser module. See [SVG filters](svg-filters.md) for
 local retained effects.
+
+## Delegated events
+
+Both direct and worker mounts call `gui.browser.Dispatch.decide` through
+the shared behavior module. The host supplies an `Observation` with an
+event, control kind and browser flags. Disabled, inert and canceled events
+return `.native`. Only unmodified primary clicks return `.action`. A select,
+checkbox or radio returns `.edit` on change, while other controls use input.
+The browser reads values after admission and validates action and input IDs.
+Application code still decides what an admitted action does.
 
 ## Secondary status updates
 

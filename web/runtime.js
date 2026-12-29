@@ -1,5 +1,4 @@
-import { createDomHost } from './dom.js';
-import { declaredInputValue } from './local-datetime.js';
+import { createDomHost, bindControls } from './dom.js';
 
 const owners = new WeakMap();
 const requiredExports = ['init', 'resync', 'dispatch', 'setInput', 'getRenderBuffer',
@@ -82,25 +81,7 @@ export function mount({ root, wasm, hydrate = false, onError = error => console.
     if (typeof wasm.hostEvent !== 'function') throw new Error('WASM does not expose optional hostEvent');
     render(wasm.hostEvent(kind, writeExchange(value)));
   }
-  function listen(type, handler) {
-    root.addEventListener(type, event => {
-      try { handler(event); } catch (error) { onError(error); }
-    }, { signal: controller.signal });
-  }
-  listen('click', event => {
-    const control = event.target.closest?.('[data-event]');
-    if (!control || !root.contains(control) || control.disabled || control.closest('[inert]')) return;
-    if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-    event.preventDefault();
-    dispatch({ action: Number(control.dataset.event), value: Number(control.dataset.value || 0) });
-  });
-  for (const type of ['input', 'change']) listen(type, event => {
-    const control = event.target.closest?.('[data-input-kind]');
-    if (!control || !root.contains(control) || control.disabled || control.closest('[inert]')) return;
-    const changeOnly = control.tagName === 'SELECT' || ['checkbox', 'radio'].includes(control.type);
-    if ((type === 'change') !== changeOnly) return;
-    setInput({ kind: Number(control.dataset.inputKind), value: declaredInputValue(control) });
-  });
+  bindControls({ root, signal: controller.signal, onError, dispatch, setInput });
   const api = Object.freeze({ render, dispatch, setInput, hostEvent, dispose() {
     if (disposed) return;
     disposed = true;

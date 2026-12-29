@@ -89,3 +89,17 @@ export fn windowSlice(top: f64, height: f64, row: f64, count: u32, overscan: u32
     slice = .{ @floatFromInt(result.start_index), @floatFromInt(result.end_index), result.top_spacer, result.bottom_spacer, result.total_height };
     return @intFromPtr(&slice);
 }
+
+export fn routeEvent(event: u32, control: u32, flags: u32) u32 {
+    const Dispatch = gui.browser.Dispatch;
+    if (flags > 31) return 0;
+    return @backingInt(Dispatch.decide(.{
+        .event = std.enums.fromInt(Dispatch.Event, event) orelse return 0,
+        .control = std.enums.fromInt(Dispatch.Control, control) orelse return 0,
+        .disabled = flags & 1 != 0,
+        .inert = flags & 2 != 0,
+        .primary = flags & 4 != 0,
+        .modified = flags & 8 != 0,
+        .prevented = flags & 16 != 0,
+    }));
+}

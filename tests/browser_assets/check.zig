@@ -5,6 +5,7 @@ fn checkHost(root: std.Io.Dir, path: []const u8) !void {
     var dir = try root.openDir(testing.io, path, .{});
     defer dir.close(testing.io);
     try dir.access(testing.io, "dom.js", .{});
+    try dir.access(testing.io, "behavior.js", .{});
     const expected = @embedFile("behavior");
     const bytes = try dir.readFileAlloc(testing.io, "behavior.wasm", testing.allocator, .limited(expected.len + 1));
     defer testing.allocator.free(bytes);

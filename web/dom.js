@@ -1,22 +1,8 @@
 import { createNodeRegistry } from './node-registry.js';
-import { localDatetime, localTimeLabel, applyInitialTimeFormats } from './local-datetime.js';
+import { localDatetime, localTimeLabel, applyInitialTimeFormats, declaredInputValue } from './local-datetime.js';
 
-// All DOM hosts in this module share a stateless Zig instance. Keep the
-// module importable on failure so startup can report errors on the app root.
-async function loadBehavior() {
-  const url = new URL('./behavior.wasm', import.meta.url);
-  url.search = new URL(import.meta.url).search;
-  const response = await fetch(url, { redirect: 'error' });
-  if (!response.ok) throw new Error('Browser behavior Wasm failed: ' + response.status);
-  const { instance: { exports: api } } = await WebAssembly.instantiate(await response.arrayBuffer());
-  for (const name of ['matches', 'rove', 'dialog', 'formState', 'windowSlice'])
-    if (typeof api[name] !== 'function') throw new Error('Missing behavior export: ' + name);
-  const key = new Uint8Array(api.memory.buffer, api.keyBuffer(), api.keyCapacity());
-  const text = new Uint8Array(api.memory.buffer, api.textBuffer(), api.textCapacity());
-  return { api, key, text };
-}
+import { behavior } from './behavior.js';
 
-const behavior = await loadBehavior().catch(error => ({ error }));
 // Numeric tags mirror gui.browser.Dialog. Each call returns one finite effect.
 const dialogEvent = { open: 0, focusIn: 1, key: 2, close: 3 };
 const dialogPosition = { outside: 0, first: 1, last: 2, single: 3, inside: 4 };
@@ -52,6 +38,30 @@ export function calculateWindowSlice({ scrollTop = 0, viewportHeight = 0, itemHe
       ![topSpacer, bottomSpacer, totalHeight].every(n => Number.isFinite(n) && n >= 0 && n <= 0xffffffff))
     throw new Error('Invalid window slice');
   return { startIndex, endIndex, topSpacer, bottomSpacer, totalHeight };
+}
+
+// Both transports observe the same controls and dispatch the same Zig decisions.
+export function bindControls({ root, signal, onError, dispatch, setInput }) {
+  function route(event) {
+    try {
+      const click = event.type === 'click';
+      const el = event.target.closest?.(click ? '[data-event]' : '[data-input-kind]');
+      if (!el || !root.contains(el)) return;
+      const kind = el.tagName === 'SELECT' ? 1 : el.type === 'checkbox' ? 2 : el.type === 'radio' ? 3 : 0;
+      const modified = event.metaKey || event.ctrlKey || event.shiftKey || event.altKey;
+      const flags = +el.matches(':disabled,[disabled]') | !!el.closest('[inert]') << 1 |
+        (event.button === 0) << 2 | modified << 3 | event.defaultPrevented << 4;
+      const command = behavior.api.routeEvent(click ? 0 : event.type === 'input' ? 1 : 2, kind, flags);
+      if (command === 0) return;
+      if (command === 1 && click) {
+        event.preventDefault();
+        dispatch({ action: Number(el.dataset.event), value: Number(el.dataset.value || 0) });
+      } else if (command === 2 && !click) {
+        setInput({ kind: Number(el.dataset.inputKind), value: declaredInputValue(el) });
+      } else throw new Error('Invalid dispatch command');
+    } catch (error) { onError(error); }
+  }
+  for (const type of ['click', 'input', 'change']) root.addEventListener(type, route, { signal });
 }
 
 // Only this module writes the DOM after initialization. Hooks bind host-owned

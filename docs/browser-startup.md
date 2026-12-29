@@ -25,8 +25,8 @@ The helper adds installation steps for `web/<artifact-name>.wasm`,
 {"version":1,"wasm":"./counter.wasm","browser":true,"math":false}
 ```
 
-The six core scripts are runtime, DOM host, node registry, local date/time input,
-startup and auto-start. The DOM host loads `gui/behavior.wasm` from its own
+The seven core scripts are runtime, DOM host, node registry, local date/time input,
+behavior loader, startup and auto-start. The loader reads `gui/behavior.wasm` from its own
 directory once during ES module evaluation. Every host created by that module
 shares stateless Zig decisions, including [keyboard handling](browser-keyboard.md).
 This adds a request during startup and requires WebAssembly even for a

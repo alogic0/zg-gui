@@ -10,6 +10,7 @@ const Module = struct {
 
 const runtime = [_]Module{
     .{ .name = "auto-start.js", .why_browser = "Start declared applications when the DOM is ready." },
+    .{ .name = "behavior.js", .workspace = .shared, .why_browser = "Instantiate shared Zig decisions and expose checked Wasm buffers." },
     .{ .name = "browser-host.js", .why_browser = "Execute Zig requests using window and document APIs." },
     .{ .name = "dom.js", .workspace = .shared, .why_browser = "Validate patch commands and apply them to live DOM nodes." },
     .{ .name = "file-host.js", .why_browser = "Access browser-owned file handles and controls." },

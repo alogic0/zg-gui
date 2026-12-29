@@ -118,7 +118,7 @@ Test [keyboard shortcuts and dialog focus](docs/browser-keyboard.md),
 [form and editing decisions](docs/browser-requests.md) and
 [virtual scrolling](docs/window.md) in native Zig. The DOM host runs
 these shared decisions from `behavior.wasm`. Both build helpers package
-it automatically. If you copy assets manually, keep it beside `dom.js`
+it automatically. If you copy assets manually, keep it and `behavior.js` beside `dom.js`
 and update them together. See the [integration guide](docs/integration.md).
 
 For applications that keep the UI mounted across routes, the optional

@@ -1,5 +1,4 @@
-import { createDomHost } from './dom.js';
-import { declaredInputValue } from './local-datetime.js';
+import { createDomHost, bindControls } from './dom.js';
 
 const owners = new WeakMap();
 
@@ -101,27 +100,7 @@ export function mountWorker({
   // Kick off initialization in worker
   actualWorker.postMessage({ type: 'init', wasmUrl, wasmBytes, wasmModule, imports });
 
-  function listen(type, handler) {
-    root.addEventListener(type, event => {
-      try { handler(event); } catch (error) { onError(error); }
-    }, { signal: controller.signal });
-  }
-
-  listen('click', event => {
-    const control = event.target.closest?.('[data-event]');
-    if (!control || !root.contains(control) || control.disabled || control.closest('[inert]')) return;
-    if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-    event.preventDefault();
-    dispatch({ action: Number(control.dataset.event), value: Number(control.dataset.value || 0) });
-  });
-
-  for (const type of ['input', 'change']) listen(type, event => {
-    const control = event.target.closest?.('[data-input-kind]');
-    if (!control || !root.contains(control) || control.disabled || control.closest('[inert]')) return;
-    const changeOnly = control.tagName === 'SELECT' || ['checkbox', 'radio'].includes(control.type);
-    if ((type === 'change') !== changeOnly) return;
-    setInput({ kind: Number(control.dataset.inputKind), value: declaredInputValue(control) });
-  });
+  bindControls({ root, signal: controller.signal, onError, dispatch, setInput });
 
   function dispatch({ action, value = 0 }) {
     if (disposed) throw new Error('GUI has been disposed');

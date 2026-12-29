@@ -3,8 +3,10 @@ const std = @import("std");
 const Html = @import("html.zig").Writer;
 pub const Keyboard = @import("browser_keyboard.zig").Keyboard;
 pub const Dialog = @import("browser_dialog.zig").Dialog;
+pub const Dispatch = @import("browser_dispatch.zig").Dispatch;
 test {
     _ = Keyboard;
+    _ = Dispatch;
     _ = Dialog;
 }
 pub const FocusMode = @import("patch.zig").FocusMode;

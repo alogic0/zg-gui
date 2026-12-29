@@ -75,6 +75,7 @@ fn appFiles(b: *std.Build, dependency: *std.Build.Dependency, app: App) []const 
     inline for (.{
         .{ true, "runtime.js" },
         .{ true, "dom.js" },
+        .{ true, "behavior.js" },
         .{ true, "behavior.wasm" },
         .{ true, "node-registry.js" },
         .{ true, "local-datetime.js" },
