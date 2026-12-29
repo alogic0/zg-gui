@@ -3,7 +3,7 @@ import { mount } from './runtime.js';
 const root = document.querySelector('#app');
 const controller = new AbortController();
 try {
-  const response = await fetch('./charts.wasm');
+  const response = await fetch('./charts.wasm' + new URL(import.meta.url).search);
   if (!response.ok) throw new Error(`WASM fetch failed: ${response.status}`);
   const { instance } = await WebAssembly.instantiate(await response.arrayBuffer(), {});
   const wasm = instance.exports;

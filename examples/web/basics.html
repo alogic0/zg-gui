@@ -5,12 +5,12 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>zg-gui · Standalone example</title>
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
-  <script src="demo-theme.js"></script>
+  @appearance@
   <link rel="stylesheet" href="demo-shared.css">
   <link rel="stylesheet" href="demo.css">
 </head>
 <body>
-  <div id="app" aria-busy="true">Loading…</div>
-  <script type="module" src="demo.js"></script>
+  <div id="app" aria-busy="true" data-start-error="The example could not start. Check the browser console.">Loading…</div>
+  <script type="module" src="demo.js?v=@version@"></script>
 </body>
 </html>

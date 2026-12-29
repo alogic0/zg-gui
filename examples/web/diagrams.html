@@ -5,13 +5,13 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>zg-gui · Diagrams</title>
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
-  <script src="demo-theme.js"></script>
+  @appearance@
   <link rel="stylesheet" href="demo-shared.css">
   <link rel="stylesheet" href="diagram-paint.css">
   <link rel="stylesheet" href="diagrams.css">
 </head>
 <body>
   <div id="app" aria-busy="true" data-start-error="The diagram example could not start. Build with -Ddiagrams=true and reload.">Loading diagrams…</div>
-  <script type="module" src="diagrams.js"></script>
+  <script type="module" src="diagrams.js?v=@version@"></script>
 </body>
 </html>

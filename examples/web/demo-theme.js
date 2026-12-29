@@ -1,26 +1,27 @@
 // The document owns this preference. The header also works if an app fails to start.
 (() => {
-  const key = 'zg-gui.demo.theme';
+  const { key, initial, choices } = JSON.parse(document.currentScript.dataset.preference);
+  const scheme = value => Object.hasOwn(choices, value) ? value : initial;
   const root = document.documentElement;
   const read = () => {
-    try { return localStorage.getItem(key) === 'dark' ? 'dark' : 'light'; }
-    catch { return root.dataset.theme || 'light'; }
+    try { return scheme(localStorage.getItem(key)); }
+    catch { return scheme(root.dataset.theme); }
   };
   const paint = theme => {
     root.dataset.theme = theme;
-    const dark = theme === 'dark';
-    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', dark ? '#171a23' : '#f7f8fa');
+    const view = choices[theme];
+    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', view.color);
     const button = document.querySelector('.theme-toggle');
     if (button) {
-      button.textContent = dark ? 'Light theme' : 'Dark theme';
-      button.setAttribute('aria-label', dark ? 'Use light theme' : 'Use dark theme');
+      button.textContent = view.label;
+      button.setAttribute('aria-label', view.aria);
     }
   };
   paint(read()); // Run in the head before styles load.
-  document.addEventListener('DOMContentLoaded', () => paint(root.dataset.theme), { once: true });
+  document.addEventListener('DOMContentLoaded', () => paint(scheme(root.dataset.theme)), { once: true });
   document.addEventListener('click', event => {
     if (!event.target.closest?.('.theme-toggle')) return;
-    const theme = root.dataset.theme === 'dark' ? 'light' : 'dark';
+    const theme = choices[scheme(root.dataset.theme)].next;
     paint(theme);
     try { localStorage.setItem(key, theme); } catch { /* Local changes still work. */ }
   });

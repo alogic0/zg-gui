@@ -6,6 +6,7 @@ try {
   window.demo = Object.freeze(await load({ root, url: './demo.wasm' }));
   root.removeAttribute('aria-busy');
 } catch (error) {
-  root.textContent = 'The example could not start. Check the browser console.';
+  root.textContent = root.dataset.startError;
+  root.removeAttribute('aria-busy');
   console.error(error);
 }

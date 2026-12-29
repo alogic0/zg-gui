@@ -5,7 +5,7 @@ const root = document.querySelector('#app');
 const decode = new TextDecoder('utf-8', { fatal: true });
 const encode = new TextEncoder();
 try {
-  const response = await fetch('./diagrams.wasm');
+  const response = await fetch('./diagrams.wasm' + new URL(import.meta.url).search);
   if (!response.ok) throw new Error(`WASM fetch failed: ${response.status}`);
   const { instance } = await WebAssembly.instantiate(await response.arrayBuffer(), {});
   const exports = instance.exports;

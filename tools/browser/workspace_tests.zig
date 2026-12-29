@@ -185,7 +185,22 @@ test "browser workspace: theme follows demo links and remains usable when storag
         try guard.evalCheck(
             \\assert.equal(document.documentElement.dataset.theme, 'dark', location.pathname);
             \\assert.equal(getComputedStyle(document.querySelector('#app, main')).colorScheme, 'dark');
-            \\assert.match(document.querySelector('.theme-toggle').textContent, /light/i);
+            \\const toggle = document.querySelector('.theme-toggle');
+            \\assert.equal(toggle.textContent, 'Light theme');
+            \\assert.equal(toggle.getAttribute('aria-label'), 'Use light theme');
+            \\assert.equal(document.querySelector('meta[name=theme-color]').content, '#171a23');
+            \\const resources = performance.getEntriesByType('resource').map(r => new URL(r.name));
+            \\const version = resources.find(url => url.pathname.endsWith('/demo-theme.js')).searchParams.get('v');
+            \\assert.match(version, /^[0-9a-f]+$/);
+            \\for (const url of resources.filter(url => /\/(behavior|charts|diagrams)\.(js|wasm)$/.test(url.pathname)))
+            \\  assert.equal(url.searchParams.get('v'), version, url.href);
+            \\if (location.pathname.endsWith('/source.html')) {
+            \\  assert.equal(resources.some(url => url.pathname.endsWith('.wasm')), false);
+            \\  toggle.click();
+            \\  assert.equal(document.querySelector('meta[name=theme-color]').content, '#f7f8fa');
+            \\  assert.equal(toggle.getAttribute('aria-label'), 'Use dark theme');
+            \\  toggle.click();
+            \\}
         );
         if (comptime std.mem.eql(u8, file, "startup.html")) {
             try guard.evalCheck(
@@ -195,6 +210,13 @@ test "browser workspace: theme follows demo links and remains usable when storag
         }
     }
     try guard.evalCheck(
+        \\const key = 'zg-gui.demo.theme';
+        \\localStorage.setItem(key, '__proto__');
+        \\window.dispatchEvent(new StorageEvent('storage', { key }));
+        \\assert.equal(document.documentElement.dataset.theme, 'light');
+        \\localStorage.setItem(key, 'dark');
+        \\window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }));
+        \\assert.equal(document.documentElement.dataset.theme, 'dark');
         \\Object.defineProperty(window, 'localStorage', { get() { throw new DOMException('Denied', 'SecurityError'); } });
         \\document.querySelector('.theme-toggle').click();
         \\assert.equal(document.documentElement.dataset.theme, 'light');
@@ -236,7 +258,7 @@ test "browser workspace: entry, modules and Wasm load one revision under a subpa
     try openWorkspace(&guard);
     try guard.evalCheck(
         \\const assets = performance.getEntriesByType('resource').map(r => new URL(r.name));
-        \\const expected = ['workspace.js','workspace-session.js','workspace-inspector.js','workspace.wasm','workspace.css','dom.js','behavior.wasm','behavior.js','runtime.js','local-datetime.js'];
+        \\const expected = ['workspace.js','workspace-session.js','workspace-inspector.js','workspace.wasm','workspace.css','demo-theme.js','node-registry.js','dom.js','behavior.wasm','behavior.js','runtime.js','local-datetime.js'];
         \\const versions = new Set();
         \\for (const file of expected) {
         \\  const matches = assets.filter(url => url.pathname === '/web/' + file);
