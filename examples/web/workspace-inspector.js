@@ -41,24 +41,31 @@ export function connectInspector({ root, wasm, signal }) {
   const hint = panel.querySelector('[data-inspector-hint]');
   const list = panel.querySelector('[data-inspector-commands]');
   const pause = panel.querySelector('[data-inspector-pause]');
+  const actions = panel.querySelector('.inspector-actions');
+  const next = panel.querySelector('[data-inspector-next]');
+  const move = panel.querySelector('[data-inspector-move]');
   const edit = panel.querySelector('[data-inspector-edit]');
   const toggle = () => root.querySelector('[data-inspector-toggle]');
   const lookup = id => root.querySelector('[data-node-id="' + id + '"]');
+  // Follow the rendered order, including filters and sorting. Use the same
+  // controls as a visitor so all transitions and their effects stay in Zig.
+  const nextTask = () => root.querySelector('[data-selected="true"] + tr .task-title')
+    ?? root.querySelector('tr[data-selected="false"] .task-title');
+  const moveControl = () => root.querySelector('[data-move]:enabled');
   let paused = false;
 
   function clearTargets() {
     for (const node of root.querySelectorAll('[data-inspected]')) node.removeAttribute('data-inspected');
   }
 
-  function entry({ op, node }) {
-    const target = op === 'D' ? null : lookup(node);
+  function entry({ op, node }, target) {
     const item = document.createElement('li');
     const button = document.createElement('button');
     button.type = 'button';
-    button.dataset.op = op;
+    if (op) button.dataset.op = op;
     button.dataset.target = String(node);
     const action = document.createElement('strong');
-    action.textContent = operations[op];
+    action.textContent = op ? operations[op] : target.dataset.inspectLabel;
     const name = document.createElement('code');
     name.textContent = op === 'D' ? 'Removed node' : describe(target);
     const id = document.createElement('small');
@@ -66,7 +73,7 @@ export function connectInspector({ root, wasm, signal }) {
     button.append(action, name, id);
     item.append(button);
     button.disabled = !target;
-    if (target) target.setAttribute('data-inspected', '');
+    if (op && target) target.setAttribute('data-inspected', '');
     return item;
   }
 
@@ -82,16 +89,29 @@ export function connectInspector({ root, wasm, signal }) {
       const { mode, bytes, count, commands } = readReport(wasm);
       const label = mode === 'full' ? 'Full render' : count + (count === 1 ? ' command' : ' commands');
       summary.textContent = label + ' · ' + bytes + ' bytes';
-      hint.textContent = mode === 'full' ? 'Edit a task name to see which elements Zig updates.'
-        : !count ? 'No DOM changes in this update. Try moving a task.'
-        : (count > commands.length ? 'First ' + commands.length + ' shown. ' : '') + 'Select a command to locate its target.';
-      edit.hidden = count > 0 || !root.querySelector('#task-title')?.checkVisibility();
-      list.replaceChildren(...commands.map(entry));
+      actions.hidden = false;
+      next.disabled = !nextTask();
+      const control = moveControl();
+      move.disabled = !control || next.disabled || !root.querySelector('tr[data-selected="true"]');
+      move.textContent = control?.dataset.move === 'down' ? 'Move down' : 'Move up';
+      edit.disabled = !root.querySelector('#task-title')?.checkVisibility();
+      if (count) {
+        hint.textContent = (count > commands.length ? 'First ' + commands.length + ' shown. ' : '') + 'Select a command to locate its target.';
+        list.setAttribute('aria-label', 'Commands in execution order');
+        list.replaceChildren(...commands.map(command =>
+          entry(command, command.op === 'D' ? null : lookup(command.node))));
+      } else {
+        hint.textContent = next.disabled ? 'Inspect a live element or change the workspace to see commands.'
+          : 'Inspect a live element or try Next task to see Zig’s commands.';
+        list.setAttribute('aria-label', 'Live workspace elements');
+        const elements = [...root.querySelectorAll('[data-inspect-label][data-node-id]')].filter(el => el.checkVisibility());
+        list.replaceChildren(...elements.map(el => entry({ node: el.dataset.nodeId }, el)));
+      }
       panel.scrollTop = 0;
     } catch {
       clearTargets();
       list.replaceChildren();
-      edit.hidden = true;
+      actions.hidden = true;
       summary.textContent = 'Report unavailable';
       hint.textContent = 'The workspace still works. Try another edit or reload the page.';
     }
@@ -104,7 +124,7 @@ export function connectInspector({ root, wasm, signal }) {
     panel.querySelector('[data-inspector-state]').textContent = paused ? 'Paused' : 'Live';
     if (!paused) return refresh();
     clearTargets();
-    edit.hidden = true;
+    actions.hidden = true;
     hint.textContent = 'This update is frozen. Resume to see the latest changes.';
     for (const button of list.querySelectorAll('button')) {
       button.removeAttribute('aria-pressed');
@@ -133,12 +153,15 @@ export function connectInspector({ root, wasm, signal }) {
   document.addEventListener('keydown', event => {
     if (event.key === 'Escape' && !panel.hidden && !event.defaultPrevented) close();
   }, { signal });
+  next.addEventListener('click', () => nextTask()?.click(), { signal });
+  move.addEventListener('click', () => moveControl()?.click(), { signal });
   edit.addEventListener('click', () => {
     const input = root.querySelector('#task-title');
     if (!input) return;
     input.scrollIntoView({ block: 'center', behavior: 'instant' });
     input.focus({ preventScroll: true });
     input.select();
+    hint.textContent = 'Type in the selected name to see Zig update the input and row.';
   }, { signal });
   list.addEventListener('click', event => {
     const button = event.target.closest('button[data-target]');
@@ -153,7 +176,8 @@ export function connectInspector({ root, wasm, signal }) {
     target.setAttribute('data-inspected', '');
     list.querySelector('[aria-pressed]')?.removeAttribute('aria-pressed');
     button.setAttribute('aria-pressed', 'true');
-    hint.textContent = button.dataset.op === 'M'
+    hint.textContent = !button.dataset.op ? 'This is a live element. Change the workspace to trace an update.'
+      : button.dataset.op === 'M'
       ? 'The same element moved. Its browser state stayed intact.'
       : 'The highlighted element received this command.';
     target.scrollIntoView({ block: 'center', behavior: 'instant' });

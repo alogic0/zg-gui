@@ -83,6 +83,16 @@ fn workspace(page: *J.Page, header: *Header) !void {
     try header.check(page);
     try page.css("[data-inspector-toggle]").pressEnter();
     try page.wait("document.querySelector('#dom-inspector')?.checkVisibility()");
+    try page.wait(
+        \\document.querySelectorAll('#dom-inspector [data-target]').length >= 7 &&
+        \\!document.querySelector('#dom-inspector [data-op]')
+    );
+    try page.css("[data-inspector-next]").click();
+    try page.wait("!!document.querySelector('#dom-inspector [data-op=V]')");
+    try page.css("[data-inspector-move]").click();
+    try page.wait("!!document.querySelector('#dom-inspector [data-op=M]')");
+    try page.css("[data-inspector-edit]").click();
+    try page.wait("document.activeElement === document.querySelector('#task-title')");
     _ = try page.eval("window.originalInput = document.querySelector('#task-title'); void 0");
     try page.css("#task-title").fill("Check retained input");
     try page.wait(

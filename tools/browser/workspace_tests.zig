@@ -411,6 +411,54 @@ test "browser workspace: text zoom preserves the site header, edits and input fo
     );
 }
 
+test "browser workspace: inspect real elements before editing and run workspace shortcuts" {
+    var guard = try Harness.getSession(std.testing.allocator, std.testing.io);
+    defer guard.deinit();
+    try guard.session.setDeviceMetrics(320, 568);
+    try guard.goto("/web/index.html");
+    try guard.session.waitForFunction("window.workspace", 5000);
+    try guard.evalCheck(
+        \\const panel = document.querySelector('#dom-inspector');
+        \\const next = panel.querySelector('[data-inspector-next]');
+        \\const move = panel.querySelector('[data-inspector-move]');
+        \\const edit = panel.querySelector('[data-inspector-edit]');
+        \\const selected = () => document.querySelector('tr[data-selected="true"]');
+        \\const original = selected(), following = original.nextElementSibling;
+        \\const title = document.querySelector('#task-title');
+        \\const initialName = title.value;
+        \\document.querySelector('[data-inspector-toggle]').click();
+        \\assert.ok(!panel.querySelector('[data-op]'));
+        \\assert.ok(panel.scrollWidth <= panel.clientWidth);
+        \\for (const id of ['tasks', 'task-title', 'task-status', 'task-priority', 'task-owner', 'task-notes', 'activity']) {
+        \\  const element = document.getElementById(id);
+        \\  panel.querySelector('[data-target="' + element.dataset.nodeId + '"]').click();
+        \\  assert.equal(document.querySelector('[data-inspected]'), element);
+        \\}
+        \\assert.equal(selected(), original);
+        \\assert.equal(title.value, initialName);
+        \\assert.ok(!panel.textContent.includes(initialName));
+        \\next.click();
+        \\assert.equal(selected(), following);
+        \\assert.ok(panel.querySelector('[data-op="V"]'));
+        \\move.click();
+        \\assert.equal(following.nextElementSibling, original);
+        \\assert.ok(panel.querySelector('[data-op="M"]'));
+        \\edit.click();
+        \\assert.equal(document.activeElement, title);
+        \\assert.equal(title.selectionEnd - title.selectionStart, title.value.length);
+        \\const query = document.querySelector('input[type=search]');
+        \\query.value = 'No matching task';
+        \\query.dispatchEvent(new Event('input', {bubbles:true}));
+        \\assert.ok(next.disabled && move.disabled);
+        \\document.querySelector('.empty-state button').click();
+        \\assert.ok(!next.disabled && !move.disabled);
+        \\for (let i = 0; i < 7; i++) document.querySelector('.detail-actions .danger').click();
+        \\assert.ok(next.disabled && move.disabled && !edit.disabled);
+        \\document.querySelector('.detail-actions .danger').click();
+        \\assert.ok(next.disabled && move.disabled && edit.disabled);
+    );
+}
+
 test "browser workspace: inspector follows retained controls and rows without exposing input" {
     var guard = try Harness.getSession(std.testing.allocator, std.testing.io);
     defer guard.deinit();
@@ -430,7 +478,7 @@ test "browser workspace: inspector follows retained controls and rows without ex
         \\assert.ok(panel.checkVisibility());
         \\assert.match(panel.querySelector('[data-inspector-summary]').textContent, /Full render/);
         \\window.workspace.dispatch({action: 999});
-        \\assert.equal(list.children.length, 0);
+        \\assert.ok(!list.querySelector('[data-op]') && list.querySelector('[data-target]'));
         \\assert.match(panel.querySelector('[data-inspector-summary]').textContent, /0 commands/);
         \\const row = document.querySelector('#tasks tr[data-selected="true"]');
         \\const previous = row.previousElementSibling;
