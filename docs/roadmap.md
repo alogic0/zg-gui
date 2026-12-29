@@ -15,6 +15,11 @@ Observed breakpoint updates outside observer delivery are verified under
 
 ## Available capabilities
 
+- [x] Native and Wasm [browser decisions](requests/104-browser-decisions.md)
+  for input, focus, form state and scrolling. The
+  [runtime decisions](requests/105-runtime-decisions.md) extend this to
+  event dispatch, recovery, navigation, hydration and formatting.
+
 - [x] Optional [browser responses](browser-responses.md) for bounded UTF-8
   decoding and Blob downloads under
   [request 096](requests/096-browser-responses.md).

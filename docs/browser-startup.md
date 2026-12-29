@@ -34,8 +34,10 @@ standalone DOM host. No application exports or manifest fields change.
 Browser requests, math surfaces and pre-paint styling are
 separately selected. Text-file controls select `.files = true`, emit manifest
 version 2 with an additional `"files":true` field, and install `file-host.js`.
-Version 2 also accepts explicit `files:false`; version 1 has no files field. A fresh installation contains only selected modules; worker
-transport is outside this helper. A reused installation may retain old files.
+Version 2 also accepts explicit `files:false`. Version 1 has no files field.
+Use `.worker = true` to install the optional [worker transport](browser-lifecycle.md)
+for explicit `createApp` calls. Declarative startup continues to mount directly.
+A fresh installation contains only selected modules. A reused installation may retain old files.
 Use a fresh deployment directory or explicitly clean obsolete generated assets.
 The helper does not install project HTML/CSS, configure native math providers,
 choose application actions, or alter the artifact's native ABI/stack settings.

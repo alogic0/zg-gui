@@ -32,7 +32,7 @@ leaves no option selected until a matching option returns.
 
 The host supports numeric `data-style-vars` custom properties and bounded
 `data-scroll-top`. `data-value-format="instant-local"` and `data-text-format`
-delegate local timezone display to the browser; canonical values remain in Zig.
+use the browser's timezone observations and [Zig formatting](browser-datetime.md).
 Dynamic image sources require same-origin HTTP(S) or an explicit
 `data-external-image="true"` declaration. Provider-specific exceptions from the
 original application are not part of this protocol.

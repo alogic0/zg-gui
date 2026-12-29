@@ -68,7 +68,7 @@ Reference the two entry points from a page.
 ```
 
 The generated manifest, application Wasm and selected scripts share a directory
-with your assets. The DOM host loads its sibling `gui/behavior.wasm` from that
+with your assets. The shared `gui/behavior.js` loader reads `gui/behavior.wasm` from that
 same revision. Relative imports and optional modules stay within that revision.
 Existing applications can continue using `addWebApp` for fixed URLs.
 

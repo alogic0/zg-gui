@@ -121,6 +121,10 @@ these shared decisions from `behavior.wasm`. Both build helpers package
 it automatically. If you copy assets manually, keep it and `behavior.js` beside `dom.js`
 and update them together. See the [integration guide](docs/integration.md).
 
+The [runtime decision guide](docs/requests/105-runtime-decisions.md) covers
+delegated events, responsive breakpoints, optimistic updates, worker
+recovery, history traversal, deferred activation and date formatting.
+
 For applications that keep the UI mounted across routes, the optional
 [navigation adapter](docs/browser-navigation.md) handles Back, Forward,
 draft guards and scroll restoration after asynchronous rendering.
