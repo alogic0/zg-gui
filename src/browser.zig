@@ -7,8 +7,10 @@ pub const Dispatch = @import("browser_dispatch.zig").Dispatch;
 pub const Breakpoints = @import("browser_breakpoints.zig").Breakpoints;
 pub const Optimistic = @import("browser_optimistic.zig").Optimistic;
 pub const Lifecycle = @import("browser_lifecycle.zig").Lifecycle;
+pub const Navigation = @import("browser_navigation.zig").Navigation;
 test {
     _ = Keyboard;
+    _ = Navigation;
     _ = Lifecycle;
     _ = Optimistic;
     _ = Breakpoints;

@@ -1,5 +1,10 @@
+import { behavior } from './behavior.js';
+
 const owners = new WeakSet();
 const positionLimit = 128;
+// Command tags mirror gui.browser.Navigation.
+const popCommand = ['anchor', 'notify', 'enter', 'check_guard', 'restore'];
+const scrollCommand = ['ignore', 'remembered', 'stored', 'fragment'];
 
 function fields(value) {
   return value !== null && typeof value === 'object' &&
@@ -13,6 +18,8 @@ function stepOf(state) {
 
 // The application owns link admission and rendering. Mount once per window.
 export function createNavigation({ root, onRoute, shouldBlock, onBlocked }) {
+  if (behavior.error) throw behavior.error;
+  const { api } = behavior;
   const win = root?.ownerDocument?.defaultView;
   if (!win || root.nodeType !== 1 || typeof onRoute !== 'function')
     throw new TypeError('Navigation requires a root element and onRoute');
@@ -33,7 +40,7 @@ export function createNavigation({ root, onRoute, shouldBlock, onBlocked }) {
   let routedStep = stepOf(history.state);
   let routedEntry = entry();
   let retry = 0;
-  let pending = { y: history.state?.zgNavigation?.y, hash: location.hash };
+  let pending = { stored: history.state?.zgNavigation?.y, hash: location.hash };
   let frame;
 
   function remember(step, y) {
@@ -51,27 +58,33 @@ export function createNavigation({ root, onRoute, shouldBlock, onBlocked }) {
   // Wait for the receiver to commit asynchronous content before scrolling.
   function settle() {
     if (!pending || frame !== undefined) return;
+    const request = pending;
     frame = win.requestAnimationFrame(() => {
-      const { y, hash } = pending;
+      if (request !== pending) return;
+      const { remembered, stored, hash } = request;
       frame = pending = undefined;
-      if (hash !== location.hash || routedPath !== path()) return;
-      if (Number.isFinite(y)) {
+      const flags = +(hash === location.hash && routedPath === path()) | !!hash << 1;
+      const command = scrollCommand[api.navigationScroll(flags, remembered, typeof stored === 'number' ? stored : NaN)];
+      if (command === 'ignore') return;
+      if (command === 'remembered' || command === 'stored') {
+        const y = request[command];
+        if (!Number.isFinite(y) || y < 0) throw new Error('Invalid navigation offset');
         win.scrollTo({ top: y, behavior: 'instant' });
-      } else if (hash) {
+      } else if (command === 'fragment' && hash) {
         let id;
         try { id = decodeURIComponent(hash.slice(1)); } catch { return; }
         const target = root.ownerDocument.getElementById(id);
         if (target && root.contains(target)) target.scrollIntoView({ block: 'start', behavior: 'instant' });
-      }
+      } else throw new Error('Invalid navigation scroll command');
     });
   }
 
-  function enter(step, y) {
+  function enter(step, stored) {
     cancelPosition();
     routedPath = path();
     routedStep = step;
     routedEntry = entry();
-    pending = { y, hash: location.hash };
+    pending = { remembered: positions.get(step), stored, hash: location.hash };
     win.scrollTo({ top: 0, behavior: 'instant' });
     onRoute(new win.URL(location.href));
   }
@@ -136,7 +149,7 @@ export function createNavigation({ root, onRoute, shouldBlock, onBlocked }) {
   }
 
   function traverse(delta) {
-    if (signal.aborted || !Number.isInteger(delta) || !delta || (delta | 0) !== delta) return false;
+    if (signal.aborted || typeof delta !== 'number' || api.navigationTraverse(delta) !== 1) return false;
     try { history.go(delta); } catch { return false; }
     return true;
   }
@@ -144,10 +157,17 @@ export function createNavigation({ root, onRoute, shouldBlock, onBlocked }) {
   function onPop(event) {
     const current = entry();
     const step = stepOf(event.state);
-    if (path() === routedPath) {
+    const facts = +(path() === routedPath) | (routedStep !== undefined) << 1 | !!retry << 2;
+    let command = popCommand[api.navigationPop(facts | !!shouldBlock << 3)];
+    if (command === 'check_guard') {
+      const blocked = shouldBlock();
+      if (signal.aborted) return;
+      command = popCommand[api.navigationPop(facts | !!blocked << 4)];
+    }
+    if (command === 'anchor' || command === 'notify') {
       routedEntry = current;
       if (step !== undefined) routedStep = step;
-      if (retry) {
+      if (command === 'notify') {
         const delta = retry;
         retry = 0;
         onBlocked(delta);
@@ -156,20 +176,18 @@ export function createNavigation({ root, onRoute, shouldBlock, onBlocked }) {
     }
     // Back/Forward already moved the URL. Return to the editor before
     // asking for confirmation, without truncating the forward history.
-    if (routedStep !== undefined && shouldBlock?.()) {
+    if (command === 'restore') {
       // Evicting old history can renumber entries after pushState returns.
       // Read both indices now. A discarded entry has index -1.
-      const from = routedEntry?.index, to = current?.index;
-      const delta = Number.isInteger(from) && from >= 0 && Number.isInteger(to) && to >= 0
-        ? to - from : step - routedStep;
+      const delta = api.navigationDelta(routedStep, step, routedEntry?.index, current?.index);
       if (traverse(-delta)) {
         retry = delta;
         return;
       }
-    }
+    } else if (command !== 'enter') throw new Error('Invalid history command');
     retry = 0;
     remember(routedStep, offset());
-    enter(step, positions.get(step) ?? event.state?.zgNavigation?.y);
+    enter(step, event.state?.zgNavigation?.y);
   }
 
   function dispose() {

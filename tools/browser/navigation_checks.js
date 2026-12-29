@@ -40,7 +40,7 @@ function checkShell() {
 }
 
 const routes = [], blocked = [];
-let edited = false, lastURL;
+let edited = false, lastURL, guardChecks = 0;
 const nav = createNavigation({
     root,
     onRoute(url) {
@@ -49,7 +49,7 @@ const nav = createNavigation({
         routes.push([url instanceof URL && url.href === location.href, url.pathname, history.state?.owner?.value]);
         main.textContent = url.pathname;
     },
-    shouldBlock: () => edited,
+    shouldBlock() { ++guardChecks; return edited; },
     onBlocked: delta => blocked.push([delta, location.pathname]),
 });
 let refused = false;
@@ -68,8 +68,8 @@ for (const url of ['https://example.invalid/', '//example.invalid/path', 'data:,
 }
 assert.equal(nav.push('/reserved', {zgNavigation: {}}), false);
 assert.equal(nav.replaceQuery('?q=x#hash'), false);
-assert.equal(nav.traverse(0), false);
-assert.equal(nav.traverse(1.5), false);
+for (const delta of [0, 1.5, '1', null, Infinity, NaN, -2147483649, 2147483648])
+    assert.equal(nav.traverse(delta), false);
 const previous = structuredClone(history.state);
 assert.equal(nav.push('/bad', {uncloneable: () => {}}), false);
 assert.deepEqual(history.state, previous);
@@ -159,12 +159,21 @@ assert.equal(blocked.length, 3);
 assert.equal(routes.length, 4);
 
 // The browser still owns same-document hash changes, even while editing.
+const checks = guardChecks;
 await travel(() => { location.hash = 'native'; });
 await travel(() => history.back());
 assert.equal(location.hash, '');
+assert.equal(guardChecks, checks);
 assert.equal(routes.length, 4);
 assert.equal(blocked.length, 3);
 edited = false;
+
+// An entry created after Back must not inherit the old branch's offset.
+assert.equal(nav.push('/replacement#section'), true);
+main.append(section);
+nav.settle();
+await frame();
+assert.equal(scrollY, 1400);
 
 // The next route, user input and disposal each cancel a pending frame.
 assert.equal(nav.push('/brief#section'), true);

@@ -118,3 +118,18 @@ export fn optimistic(event: u32, pending: u32, flags: u32) u32 {
 export fn lifecycle(state: u32, event: u32, hydrate: u32) i32 {
     return gui.browser.Lifecycle.fromWire(.{ .state = state, .event = event, .hydrate = hydrate });
 }
+
+const Navigation = gui.browser.Navigation;
+
+export fn navigationPop(flags: u32) u32 {
+    return Navigation.popWire(flags);
+}
+export fn navigationDelta(from_step: f64, to_step: f64, from_index: f64, to_index: f64) i32 {
+    return Navigation.distance(.{ .from_step = from_step, .to_step = to_step, .from_index = from_index, .to_index = to_index }) orelse 0;
+}
+export fn navigationScroll(flags: u32, remembered: f64, stored: f64) u32 {
+    return Navigation.scrollWire(.{ .flags = flags, .remembered = remembered, .stored = stored });
+}
+export fn navigationTraverse(delta: f64) bool {
+    return Navigation.canTraverse(delta);
+}

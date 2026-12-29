@@ -8,9 +8,40 @@ when to ask the user to confirm a change.
 ## Install
 
 Set `.features = .{ .navigation = true }` in the application passed to
-`addWebApp` or in `addStaticSite`'s `.app`. This installs `gui/navigation.js`.
-The feature defaults to false. It leaves the startup manifest and Wasm ABI
-unchanged. Import the installed module or the `zg-gui/navigation` export.
+`addWebApp` or in `addStaticSite`'s `.app`. This installs `gui/navigation.js`
+beside `behavior.js` and `behavior.wasm`. The feature defaults to false.
+It uses the same shared Zig module as the DOM host and leaves the startup
+manifest and application Wasm ABI unchanged. Import the installed module or
+the `zg-gui/navigation` export.
+
+## Native decisions
+
+`gui.browser.Navigation` processes an observation without allocating or
+retaining window state. Use `pop` for Back and Forward. A `.check_guard`
+command asks the application about a pending edit. Report its answer by
+calling `pop` again with `.blocked` or `.none`. A `.restore` command asks
+for a reversible distance to the editor. Only invoke the blocked callback
+on `.notify`, when traversal has returned to the edited route.
+
+```zig
+const Navigation = gui.browser.Navigation;
+const delta = Navigation.distance(.{
+    .from_step = 4, .to_step = 3,
+    .from_index = 9, .to_index = 7,
+});
+// The two-entry trip includes a native fragment.
+std.debug.assert(delta.? == -2);
+const command = Navigation.scroll(.{
+    .current = true, .remembered = 0, .stored = 480, .fragment = true,
+});
+std.debug.assert(command == .remembered);
+```
+
+`distance` returns null for an unknown or zero distance, or when either
+direction would overflow a signed 32-bit traversal. `canTraverse` checks
+a single requested delta. The adapter owns the live history entry and
+keeps its bounded offset cache per window. This keeps windows independent
+when they share the same Wasm instance.
 
 ## Use
 
@@ -88,10 +119,13 @@ manual restoration. Up to 128 recent positions are also kept in memory for
 in-document traversals.
 
 Call `settle()` when the current destination has enough content to scroll,
-including after initial rendering. On the next frame it restores the saved
-offset or scrolls to a decoded fragment ID within the root. Repeated calls
-are harmless. A new route, pointer press, touch, wheel or key press cancels
-pending restoration. Keep stale asynchronous responses out of the renderer.
+including after initial rendering. On the next frame, `Navigation.scroll`
+checks that the route and fragment still match. It prefers the remembered
+offset, then the stored history offset, then a decoded fragment ID within
+the root. Only finite nonnegative numbers are valid offsets, including zero.
+Repeated calls are harmless. A new route, pointer press, touch, wheel or
+key press cancels pending restoration. Keep stale asynchronous responses
+out of the renderer.
 
 Call `dispose()` when unmounting. It releases listeners, the queued frame,
 retained offsets and window ownership, and restores the original scroll
