@@ -12,23 +12,22 @@ The original introduction is still available at `/basics.html`.
 Use the compiler in `.zigversion` and run `zig build serve`. Open
 http://127.0.0.1:4180 to try the workspace.
 
-1. Click anywhere on a task row to select it and edit its name or notes in the
-   detail panel. The completion button only toggles completion; the task title
-   remains the keyboard entry point.
-2. Change its status, priority, or assignee. The row, progress and activity update.
-3. Use the arrow buttons to reorder the selected task. Reordering returns the
-   list to manual order, including when it was previously sorted.
-4. Search by task name or identifier, or choose a status filter. Filtering removes
-   excluded row DOM objects; their data stays in Zig and their rows return when
-   the filter clears. The selected editor remains available even if its task is
-   filtered out.
-5. Add a task. Search and status filters clear so the new task is visible, and the
-   editor receives focus. Delete it or reset the sample when finished.
+1. Click a name to edit it. Enter saves, Escape cancels and Tab commits the
+   edit and moves to the next control. **Notes** expands beneath the row.
+   Enter inserts a line break there. Ctrl+Enter or Command+Enter saves.
+2. Change the status, priority or assignee directly in the row. The circle
+   beside the name toggles completion. The metrics and activity update.
+3. In **Manual order**, drag a handle onto another row or focus it and use
+   the up and down arrow keys. The row menu also offers **Move up**,
+   **Move down** and **Delete task**. Reordering keeps open notes in place.
+4. Search by task name or identifier, or choose a status filter. Hidden rows
+   leave the DOM, but Zig keeps their data and their positions in the manual
+   order. Clearing the filter creates new elements for the returning rows.
+5. **Add task** clears filters, returns to manual order and selects the new
+   name for editing. Delete the task or reset the sample when finished.
 6. Use A− / A+ by the project title to adjust workspace text from 80% to 140%
    in 10% steps (default 100%). Switch themes and resize to a mobile viewport.
-   Task selection brings the editor heading into view on narrow screens.
-   **Back to tasks** returns focus to the selected row, or search if a filter
-   hides that row. Native details disclosure opens the implementation notes.
+   The same fields remain available on small screens.
 
 Task changes survive navigation and reloads in the same tab. Closing the tab
 ends that workspace session; there is no cross-device saving. The theme persists
@@ -39,18 +38,23 @@ how to continue.
 
 ## Inspect a render
 
-1. Open **DOM inspector** beside the text controls. A fresh page shows the
-   byte length of the full HTML render and a list of live elements. Choose
-   **Status** or **Notes** to highlight the corresponding field.
-2. Choose **Next task**. Zig selects another visible task and the panel
-   shows the commands that updated the workspace. Select a command to
-   locate its target. The numeric ID matches the element's `data-node-id`.
-3. Choose **Move up** or **Move down** to reorder the selected task and
-   inspect a **Move** command. This changes the task order in the current tab.
-4. Choose **Edit task name** and type in the selected field. Select
-   **Set text** to locate the row label or **Set value** to locate the input.
-5. **Pause** freezes the list and clears highlights. Keep editing, then
-   **Resume** to see the latest render. Close the panel with **×** or **Esc**.
+Open **How it works** by the title. Each step performs a real action on
+your current tasks. The inspector repeats the steps so you can continue
+without scrolling back to the top.
+
+1. Choose **Edit a name**, type a new name and press Enter. Select
+   **Set value** to highlight the input. The numeric ID matches the
+   element's `data-node-id`.
+2. Choose **Move** to reorder the selected task. Look for **Move** commands
+   that retained existing elements. Use manual order with two or more rows.
+3. Choose **Filter** to see **Remove** commands for excluded tasks, then
+   **Restore** to see **Append** bring those tasks back.
+
+Open **DOM inspector** on its own to see the initial HTML byte count and
+highlight live elements. **Next task** selects another visible task.
+**Pause** freezes the list and clears highlights. Choose **Resume** to see
+the latest render. Close the panel with **×** or Escape. While editing,
+the first Escape cancels the draft.
 
 ![Workspace inspector after editing a task name](images/workspace-inspector.png)
 
@@ -94,10 +98,13 @@ draft. Retained rows keep their drafts.
 - [workspace-metric.gui.html](../examples/workspace-metric.gui.html) is invoked
   three times with independent typed views. One instance includes a derived SVG
   distribution of to-do, active, and completed tasks.
-- [workspace.js](../examples/web/workspace.js) loads the example and owns
-  mobile viewport navigation and focus return. It leaves task state in Zig and
-  removes its listeners on disposal. The example-only `window.workspace` handle
-  exposes public runtime methods for tests.
+- [workspace.js](../examples/web/workspace.js) connects browser drafts, focus,
+  keyboard events, menus and drag handles to the mounted app. Zig generates
+  each input kind from a stable task ID and a field tag, then checks both on
+  commit. A DOM move can trigger browser focus and change events. The session
+  adapter marks the patch in progress so these events cannot submit a draft
+  or replace the current inspection report. The example exposes
+  `window.workspace` for browser tests and removes listeners on disposal.
 - [site.zig](../examples/site.zig) emits the header outside each mount, including
   relative links and the current page marker. Text sizing stays in the workspace.
 - [demo-theme.js](../examples/web/demo-theme.js) restores the saved theme before
@@ -143,8 +150,9 @@ Admission checks also reject invalid UTF-8 and excess bytes at the WASM boundary
 Search folds ASCII case; other UTF-8 characters match exactly.
 
 Candidate state, next snapshot, and complete output commit together only after
-both bounded writers succeed. Rendering uses two 128 KiB static buffers, derived
-snapshot capacity plus one focus entry, and a 512 KiB WASM stack reservation.
+both bounded writers succeed. Full renders and patch streams share a 352 KiB
+output buffer. A 16 KiB scratch buffer holds an inserted row during a patch.
+The template determines snapshot capacity. The WASM stack reserves 512 KiB.
 Zig uses no runtime allocation. A separate 32 KiB buffer holds session snapshots.
 Task keys stop before 10,000; the five-entry activity history uses a bounded rolling key sequence. Actions and input kinds
 are internal example conventions, not new framework APIs.
@@ -162,20 +170,20 @@ creation/deletion and font-size limits, scalar/move patch shape, and maximum
 escaped text at full task capacity followed by recovery. Browser journeys use
 the real WASM module and assert row/ancestor/control identity, focus and
 selection retention, empty states, form updates, sorting, reordering, activity,
-reset, session restoration and failure feedback, mobile editor navigation,
-theme persistence, whole-row selection, font-size keyboard controls and narrow layouts at 140%, and assets
+reset, session restoration and failure feedback, mobile inline editing,
+theme persistence, dragging, keyboard moves, guided inspection, narrow layouts
+at 140% and assets
 beneath a repository subpath.
 
 Run `zig build test-pages -- http://127.0.0.1:4180/` with the diagram-enabled
 server running to compare header positions at 1366, 768, 390 and 320 pixels.
-Reviewed presentation captures and the short interaction video
-are checked in under [images](images/). The video demonstrates editing, status
-changes, reorder, filtering, creation, and dark theme.
+The [images directory](images/) contains current screenshots and an older
+recording of the original side-panel layout.
 
 ## Measurements
 
 The [original measurements](requests/042-interactive-workspace-showcase.md)
-and the [inspector measurements](requests/099-live-dom-inspector.md) cover
+and the [inline editing measurements](requests/101-inline-workspace.md) cover
 the example at different revisions. Run `zig run tools/browser_modules.zig`
 after building to see current asset sizes. The browser artifact test checks
 that reordering emits moves and the workspace stays within its initial

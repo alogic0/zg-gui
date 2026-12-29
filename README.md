@@ -16,7 +16,7 @@ keep their DOM identity across updates and reordering.
 
 ![Fieldwork: the zg-gui project workspace](docs/images/workspace-desktop.png)
 
-[Watch the interaction demo](docs/images/workspace-demo.webm) ·
+[Try the interactive guide](https://alogic0.github.io/zg-gui/#how) ·
 [Mobile screenshot](docs/images/workspace-mobile.png) ·
 [Dark theme](docs/images/workspace-dark.png) ·
 [DOM inspector](docs/images/workspace-inspector.png) ·
@@ -34,19 +34,18 @@ zig build serve
 
 Open **http://127.0.0.1:4180**. Stop the server with Ctrl+C.
 
-Fieldwork is a complete, synthetic project workspace. Edit task names and notes,
-change status and priority, assign teammates, search, filter, sort, reorder, add
-and delete tasks. Progress, an SVG status chart, and recent activity update from
-the same Zig state. Light/dark themes and a responsive layout work on desktop
+Fieldwork is a synthetic project workspace. Edit a name, status, priority or
+assignee directly in its row. Open **Notes** beneath a task, drag its handle
+or focus the handle and use the arrow keys. Progress, an SVG status chart
+and recent activity update from the same Zig state. Light/dark themes work on desktop
 and mobile. Use **A− / A+** by the project title to scale workspace text
 from 80% to 140%. The site navigation stays in place.
 The three overview cards share one compiled template component.
 
-Open **DOM inspector** next to the text controls. Pick a live element to
-locate it or choose **Next task** to see the commands Zig sends in one click.
-Try **Move up** to inspect a reorder. To trace a text change, choose
-**Edit task name** and type in the selected field.
-[See how it works](docs/workspace-showcase.md#inspect-a-render).
+Open **How it works** to try an edit, a move and a filter with the
+**DOM inspector**. Press Enter to save a name or Escape to cancel it.
+Select a command to locate the element Zig updated.
+[Read the walkthrough](docs/workspace-showcase.md#inspect-a-render).
 
 No account, backend, external assets, or runtime npm dependencies. Workspace
 changes survive page navigation and reloads within the same browser tab.
@@ -103,7 +102,8 @@ for the two-source example. Core-only builds keep the engine dependency unused.
 | [workspace.gui.html](examples/workspace.gui.html) | Workspace layout, forms, keyed task and activity lists |
 | [workspace-metric.gui.html](examples/workspace-metric.gui.html) | Reusable summary card and SVG status chart |
 | [workspace.css](examples/web/workspace.css) | Responsive layout, visual design, themes |
-| [workspace.js](examples/web/workspace.js) | Loading the public browser runtime |
+| [workspace.js](examples/web/workspace.js) | Browser drafts, focus, menus and drag events |
+| [workspace-inspector.js](examples/web/workspace-inspector.js) | DOM inspector and interactive walkthrough |
 | [workspace_tests.zig](tools/browser/workspace_tests.zig) | Browser checks for the WASM workspace, DOM identity, and focus |
 
 `zig build` produces the complete static site in **zig-out/web**. All application
