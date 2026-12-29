@@ -99,12 +99,14 @@ for the two-source example. Core-only builds keep the engine dependency unused.
 | [site.zig](examples/site.zig) | Static navigation for all example pages |
 | [workspace.zig](examples/workspace.zig) | State, validation, row and focus decisions, session format and feedback |
 | [inspector.zig](examples/inspector.zig) | Walkthrough state, controls and bounded command summaries without input values |
+| [inspector.gui.html](examples/inspector.gui.html) | Compiled panel and command buttons keyed by position |
+| [inspector_view.zig](examples/inspector_view.zig) | Typed panel view and independent projection snapshot |
 | [workspace.gui.html](examples/workspace.gui.html) | Workspace layout, forms, keyed task and activity lists |
 | [workspace-metric.gui.html](examples/workspace-metric.gui.html) | Reusable summary card and SVG status chart |
 | [workspace.css](examples/web/workspace.css) | Responsive layout, visual design, themes |
 | [workspace.js](examples/web/workspace.js) | Browser drafts, events, focus operations and drag handles |
 | [workspace-session.js](examples/web/workspace-session.js) | Mounting, bounded buffer access and tab storage |
-| [workspace-inspector.js](examples/web/workspace-inspector.js) | View validation, DOM updates and element highlighting |
+| [workspace-inspector.js](examples/web/workspace-inspector.js) | Panel host, structural observations, focus and element highlighting |
 | [workspace_tests.zig](tools/browser/workspace_tests.zig) | Browser checks for the WASM workspace, DOM identity, and focus |
 
 `zig build` produces the complete static site in **zig-out/web**. All application

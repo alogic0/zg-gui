@@ -28,3 +28,31 @@ with its workspace. No public API or persistent session change is required.
 - Verify the packaged site beneath a project subpath, check architecture
   and the full regression suite, and measure JavaScript, Wasm, linear memory
   and the workspace and panel patches separately.
+
+## Measurements
+
+With Zig 0.17.1, run `zig build -Ddiagrams=true` followed by
+`zig run tools/browser_modules.zig`. Gzip level 6 is applied per asset.
+Page totals include the shared scripts and exclude HTML and CSS.
+
+| Metric | Before (`b4f8f08`) | Compiled panel (`3650164`) |
+| --- | ---: | ---: |
+| Inspector adapter (lines) | 161 | 125 |
+| Three workspace scripts (lines) | 348 | 316 |
+| Three workspace scripts (bytes) | 16,318 | 14,706 |
+| All page JavaScript (bytes) | 73,576 | 71,964 |
+| Wasm (bytes) | 218,742 | 258,187 |
+| Page JavaScript + Wasm (gzip bytes) | 65,636 | 70,347 |
+| Initial and peak Wasm linear memory (KiB) | 1,088 | 1,152 |
+
+The workspace still produced 61,447 bytes of initial HTML in Chrome.
+The inspector produced 1,948 bytes for its hidden panel. With the panel
+open, moving task 3 up one position produced eight workspace commands
+(143 bytes) and a separate 42-command panel patch (1,541 bytes). Selecting
+the first Move command updated the hint and pressed state in two commands
+(87 bytes). A repeated update while paused produced zero panel bytes.
+
+Linear memory stayed at its initial allocation during 30 add attempts with
+the inspector open, snapshot encoding and a full workspace resync. These
+figures cover Wasm pages only. The [showcase guide](../workspace-showcase.md#private-inspector-hooks)
+describes how to read the two render streams independently.

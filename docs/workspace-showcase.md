@@ -65,19 +65,42 @@ number of browser mutations. A valid empty patch shows zero commands
 and brings back the list of live elements. Removed targets are disabled.
 The panel shows the first 24 commands and counts the entire UTF-8 stream.
 
-The [Zig inspector](../examples/inspector.zig) chooses the next walkthrough
-action, enabled controls, labels and hints. Its private `inspectEvent` hook
-reads the event name and an optional one-based command index. It returns
-the length of a JSON view in the same 4 KiB buffer from
-`getInspectorViewBuffer()`. Read the result before the next event.
-The original `inspectRender()` summary still has its own 1,024-byte buffer.
-Neither hook replaces the render being inspected.
+The [inspector template](../examples/inspector.gui.html) has its own
+[typed view and projection](../examples/inspector_view.zig) in the workspace
+Wasm module. The page supplies an empty `#inspector-host` beside `#app`.
+Each host resolves node IDs inside its own root. Command buttons use their
+one-based position as a key because several commands can share a target.
+Selecting a button keeps that button and the workspace elements in place.
 
-The [browser adapter](../examples/web/workspace-inspector.js) validates the
-view, looks up targets inside the workspace and highlights them without
-moving input focus. It uses structural selectors for labels and never copies
-task text. It stores no history. Closing or pausing the inspector skips
-command reporting while the workspace continues saving edits.
+The [Zig controller](../examples/inspector.zig) chooses the next walkthrough
+action, enabled controls, labels and hints. The [browser adapter](../examples/web/workspace-inspector.js)
+reports structural information, runs the requested browser actions and
+highlights targets. It never reads task text for labels. Pausing the panel
+freezes the report while the workspace continues saving edits.
+
+### Private inspector hooks
+
+1. `initInspector()` writes the panel's initial HTML. Read the returned
+   byte length from `getInspectorBuffer()`, bounded by `getInspectorCapacity()`
+   (32 KiB). The controller has its own snapshot and 2 KiB row scratch space.
+2. Write an event name to the 4 KiB exchange at `getInspectorViewBuffer()`.
+   `inspectEvent(length, position)` stages a transition and returns the byte
+   length of a JSON request in that same exchange. Use zero for events
+   without a list position. Read it before writing the next observation.
+   The request covers external actions, the workspace guide and target IDs.
+3. For a list of IDs, call `observeInspectorTarget(node, length)` in order.
+   Write a tab followed by the structural selector into the exchange, or
+   pass length zero for a missing target. An empty list requests visible
+   live elements with the declared label before the tab. A null list
+   skips observations. Labels and selectors are limited to 24 and 64 bytes.
+4. `renderInspector()` publishes a patch in the panel output buffer.
+   Zero is a valid empty patch. A negative result indicates failure.
+   `unavailableInspector()` supplies a full fallback render for just that
+   host, including after a partially applied patch. The next valid update
+   can restore the report.
+
+The original `inspectRender()` summary uses its own 1,024-byte buffer.
+None of these hooks replaces the workspace render being inspected.
 
 ## Basics and source navigation
 
@@ -200,8 +223,9 @@ recording of the original side-panel layout.
 ## Measurements
 
 Compare the [original example](requests/042-interactive-workspace-showcase.md),
-[inline editing](requests/101-inline-workspace.md) and
-[typed workspace decisions](requests/102-typed-workspace-decisions.md#measurements).
+[inline editing](requests/101-inline-workspace.md),
+[typed workspace decisions](requests/102-typed-workspace-decisions.md#measurements)
+and the [compiled inspector](requests/103-compiled-inspector.md#measurements).
 Run `zig run tools/browser_modules.zig`
 after building to see current asset sizes. The browser artifact test checks
 that reordering emits moves and the workspace stays within its initial
