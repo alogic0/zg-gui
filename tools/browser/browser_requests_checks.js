@@ -48,6 +48,17 @@ const getItem=Storage.prototype.getItem;
 try {Storage.prototype.getItem=()=>{throw new Error('blocked');};batch([dialog(false),preferences]);browser.sync();}
 finally {Storage.prototype.getItem=getItem;}
 await Promise.resolve(); assert.equal(events.at(-1).value.storage_error,'unavailable');
+// Releasing a revision admits it again. Omission also drops queued callbacks.
+batch([focus(1,3)]); browser.sync(); assert.equal(document.activeElement,root.firstElementChild);
+input.focus(); browser.sync(); assert.equal(document.activeElement,input);
+batch([]); browser.sync(); batch([focus(1,3)]); browser.sync(); assert.equal(document.activeElement,root.firstElementChild);
+const queued=events.length;
+batch([dialog(true),preferences,frame(55)]); browser.sync();
+target.dispatchEvent(new Event('cancel',{cancelable:true}));
+batch([]); browser.sync();
+await new Promise(resolve=>requestAnimationFrame(resolve));
+assert.equal(target.open,false); assert.equal(events.length,queued);
+assert.equal(browser.stats().preferences,0); assert.equal(browser.stats().revisions,0);
 // Full projection replaces nodes but reconciles native state without repeating focus.
 batch([dialog(true),focus(5,5)]);dom.initialize(markup);assert.ok(root.querySelector('dialog').open);assert.ok(!target.isConnected);
 batch([dialog(true),frame(14)]);browser.sync();

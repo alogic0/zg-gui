@@ -1,5 +1,8 @@
+import { behavior } from './behavior.js';
+
 // Finite browser operations selected by Zig. No application state inference.
 export function createBrowserHost({root, wasm, onEvent, onError = error => console.error(error)}) {
+  if (behavior.error) throw behavior.error;
   if (!(wasm.memory instanceof WebAssembly.Memory)
     || typeof wasm.getHostBuffer !== 'function' || typeof wasm.getHostLength !== 'function'
     || typeof onEvent !== 'function') throw new TypeError('Browser host needs memory, buffer exports and an event receiver');
@@ -56,23 +59,36 @@ export function createBrowserHost({root, wasm, onEvent, onError = error => conso
       return c;
     });
   }
-  function emit(kind, value, active) {
+  const kinds = Object.keys(fields);
+  const events = ['sync','omit','deliver'];
+  const effects = ['ignore','consume','apply','show','close','schedule','cancel','observe','emit','release'];
+  function decide(c, { previous, event = 'sync', current = false } = {}) {
+    const flags = +(previous?.revision !== undefined) | (c.guard === 'if_body') << 1 |
+      (document.activeElement === document.body) << 2 | !!c.open << 3 | !!c.target?.open << 4 |
+      (previous?.key === c.key) << 5 | (previous?.event === c.event) << 6 | current << 7 | disposed << 8;
+    const effect = effects[behavior.api.reconcile(kinds.indexOf(c.kind), events.indexOf(event), c.revision, previous?.revision, flags)];
+    if (!effect) throw new Error('Invalid request decision');
+    return effect;
+  }
+  function emit(record, kind, value, active) {
     queueMicrotask(() => {
-      if (disposed || !active()) return;
+      if (decide(record, {event:'deliver',current:active()}) !== 'emit') return;
       try { onEvent({kind,value:JSON.stringify(value)}); } catch (error) { onError(error); }
     });
   }
   function once(c, action) {
     const k = `${c.kind}:${c.owner ?? c.key}`;
-    if (revisions.get(k) === c.revision) return;
-    action();
-    revisions.set(k,c.revision);
+    const effect = decide(c, {previous:revisions.get(k)});
+    if (effect === 'ignore') return;
+    if (effect === 'apply') action();
+    else if (effect !== 'consume') throw new Error('Invalid revision command');
+    revisions.set(k, {kind:c.kind,revision:c.revision});
   }
   root.addEventListener('cancel', event => {
     const record = dialogs.get(event.target);
     if (!record?.open) return;
     event.preventDefault();
-    emit(record.cancel,{revision:record.revision},() => dialogs.get(event.target) === record);
+    emit(record,record.cancel,{revision:record.revision},() => dialogs.get(event.target) === record);
   },{capture:true,signal:controller.signal});
 
   function sync() {
@@ -88,21 +104,23 @@ export function createBrowserHost({root, wasm, onEvent, onError = error => conso
       const record = old && old.open === c.open && old.revision === c.revision && old.cancel === c.cancel ? old : c;
       nextDialogs.set(c.target,record);
     }
-    for (const [target] of dialogs) if (!nextDialogs.has(target) && target.open) target.close();
+    for (const [target,old] of dialogs)
+      if (!nextDialogs.has(target) && decide(old, {event:'omit'}) === 'close') target.close();
     dialogs = nextDialogs;
     for (const [target,c] of dialogs) {
-      if (c.open && !target.open) target.showModal();
-      if (!c.open && target.open) target.close();
+      const effect = decide(c);
+      if (effect === 'show') target.showModal();
+      if (effect === 'close') target.close();
     }
     const revisionKeys = new Set(commands.filter(c => ['focus','scroll','scheme'].includes(c.kind)).map(c => `${c.kind}:${c.owner ?? c.key}`));
-    for (const k of revisions.keys()) if (!revisionKeys.has(k)) revisions.delete(k);
+    for (const [k,old] of revisions)
+      if (!revisionKeys.has(k) && decide(old, {event:'omit'}) === 'release') revisions.delete(k);
     for (const c of commands) {
       if (c.kind === 'scheme') {
         document.documentElement.dataset.theme = c.value;
-        if (c.revision) once(c,() => { try { window.localStorage.setItem(c.key,c.value); } catch {} });
+        once(c,() => { try { window.localStorage.setItem(c.key,c.value); } catch {} });
       }
       if (c.kind === 'focus') once(c,() => {
-        if (c.guard === 'if_body' && document.activeElement !== document.body) return;
         c.target.focus({preventScroll:true});
         if (c.mode === 'nearest') c.target.scrollIntoView({block:'nearest',inline:'nearest',behavior:'instant'});
         if (c.mode === 'end') c.target.setSelectionRange(c.target.value.length,c.target.value.length);
@@ -110,33 +128,33 @@ export function createBrowserHost({root, wasm, onEvent, onError = error => conso
     }
     for (const c of commands.filter(c => c.kind === 'scroll')) once(c,() => window.scrollTo({left:c.x,top:c.y,behavior:'instant'}));
     const wantedFrames = new Set(commands.filter(c => c.kind === 'frame').map(c => c.owner));
-    for (const [owner,record] of frames) if (!wantedFrames.has(owner)) {
+    for (const [owner,record] of frames) if (!wantedFrames.has(owner) && decide(record,{event:'omit'}) === 'cancel') {
       if (record.handle !== null) window.cancelAnimationFrame(record.handle);
       frames.delete(owner);
     }
     for (const c of commands.filter(c => c.kind === 'frame')) {
       const old = frames.get(c.owner);
-      if (old?.revision === c.revision) continue;
+      if (decide(c,{previous:old}) !== 'schedule') continue;
       if (old?.handle != null) window.cancelAnimationFrame(old.handle);
       const record = {...c,handle:null}; frames.set(c.owner,record);
       record.handle = window.requestAnimationFrame(() => {
         record.handle = null;
-        if (frames.get(c.owner) !== record) return;
-        emit(c.event,{revision:c.revision},() => frames.get(c.owner) === record);
+        emit(record,c.event,{revision:c.revision},() => frames.get(c.owner) === record);
       });
     }
     const wantedPreferences = new Set(commands.filter(c => c.kind === 'preferences').map(c => c.owner));
-    for (const owner of preferences.keys()) if (!wantedPreferences.has(owner)) preferences.delete(owner);
+    for (const [owner,old] of preferences)
+      if (!wantedPreferences.has(owner) && decide(old,{event:'omit'}) === 'release') preferences.delete(owner);
     for (const c of commands.filter(c => c.kind === 'preferences')) {
       const old = preferences.get(c.owner);
-      if (old?.key === c.key && old.event === c.event) continue;
+      if (decide(c,{previous:old}) !== 'observe') continue;
       const record = {...c}; preferences.set(c.owner,record);
       let stored = null, storage_error = null;
       try {
         stored = window.localStorage.getItem(c.key);
         if (stored !== null && (stored.length > 128 || encoder.encode(stored).byteLength > 128)) { stored = null; storage_error = 'limit'; }
       } catch { storage_error = 'unavailable'; }
-      emit(c.event,{system_dark:window.matchMedia('(prefers-color-scheme: dark)').matches,stored,storage_error},() => preferences.get(c.owner) === record);
+      emit(record,c.event,{system_dark:window.matchMedia('(prefers-color-scheme: dark)').matches,stored,storage_error},() => preferences.get(c.owner) === record);
     }
   }
   function dispose() {

@@ -51,6 +51,17 @@ Allow for JSON escaping in the exchange capacity: a 128-byte stored string of
 control characters expands to 768 bytes before the observation's JSON fields.
 A 1024-byte exchange admits every preference payload produced by this host.
 
+## Native reconciliation
+
+`gui.browser.Reconcile.decide` accepts one owner's `Observation` after
+batch validation. Supply the last consumed revision for focus, scroll,
+scheme persistence or frames. `.consume` records a guarded skip. `.apply`
+records a revision after its operation succeeds. An omitted owner releases
+its record or cancels a scheduled frame. Pass `.deliver` with the current
+registration identity when a queued callback runs. The host keeps the
+actual node, listener and scheduler handles and performs the requested
+effect. When copying the adapter, include `behavior.js` and `behavior.wasm`.
+
 ## Optional main-thread host and ABI
 
 Import `createBrowserHost` from `zg-gui/browser-host` or the installed public

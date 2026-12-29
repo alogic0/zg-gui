@@ -10,8 +10,10 @@ pub const Lifecycle = @import("browser_lifecycle.zig").Lifecycle;
 pub const Navigation = @import("browser_navigation.zig").Navigation;
 pub const Hydration = @import("browser_hydration.zig").Hydration;
 pub const DateTime = @import("browser_datetime.zig").DateTime;
+pub const Reconcile = @import("browser_reconcile.zig").Reconcile;
 test {
     _ = Keyboard;
+    _ = Reconcile;
     _ = DateTime;
     _ = Hydration;
     _ = Navigation;
@@ -155,7 +157,7 @@ test "editing decisions respect native keys, IME, validation and duplicate blur"
 }
 
 pub const Writer = struct {
-    const Kind = enum { dialog, focus, scroll, scheme, frame, preferences };
+    const Kind = Reconcile.Kind;
     const Identity = struct { kind: Kind, owner: u32 };
     output: *Html,
     count: usize = 0,

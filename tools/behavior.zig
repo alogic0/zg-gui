@@ -156,3 +156,7 @@ export fn dateTime(mode: u32, length: u32, year: i32, month: i32, day: i32, hour
         .offset_minutes = offset,
     }, &text_bytes) catch -2;
 }
+
+export fn reconcile(kind: u32, event: u32, revision: u32, previous: u32, flags: u32) i32 {
+    return gui.browser.Reconcile.fromWire(.{ .kind = kind, .event = event, .revision = revision, .previous = previous, .flags = flags });
+}
