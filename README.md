@@ -124,6 +124,9 @@ and update them together. See the [integration guide](docs/integration.md).
 The [runtime decision guide](docs/requests/105-runtime-decisions.md) covers
 delegated events, responsive breakpoints, optimistic updates, worker
 recovery, history traversal, deferred activation and date formatting.
+See [typed browser effects](docs/requests/106-host-effects.md) for request
+ownership, [motion](docs/browser-motion.md), [file operations](docs/browser-files.md)
+and the generated protocol.
 
 For applications that keep the UI mounted across routes, the optional
 [navigation adapter](docs/browser-navigation.md) handles Back, Forward,

@@ -143,17 +143,17 @@ each reserve 128 KiB. The SVG limit includes the embedded style. The WASM
 stack reserves 1 MiB. Exceeding admission or output
 capacity preserves the prior accepted drawing and reports an inline error.
 
-Recorded with Zig 0.17.0, safe optimization, stripped wasm32-freestanding, and
-the headless Chromium journeys:
+The headless Chromium journeys measured the following with Zig 0.17.1,
+safe optimization and stripped wasm32-freestanding builds.
 
 | Measurement | Observed value |
 | --- | ---: |
-| Optional two-editor example WASM | 213,355 bytes |
-| Existing basics WASM | 51,715 bytes, unchanged |
-| Existing workspace WASM | 173,967 bytes, unchanged |
+| Optional two-editor example WASM | 253,256 bytes |
+| Existing basics WASM | 50,029 bytes |
+| Existing workspace WASM | 259,341 bytes |
 | Initial linear memory | 2,228,224 bytes (34 pages) |
 | Maximum linear memory observed in the measured workload | 2,228,224 bytes |
-| Initial HTML for both sample diagrams and editors | 12,539 bytes |
+| Initial HTML for both sample diagrams and editors | 12,575 bytes |
 | One-character flow-node label update, after accepting its draft | 195 bytes / 6 commands |
 
 The label workload changes `Read source` to `Read source!` in the default
