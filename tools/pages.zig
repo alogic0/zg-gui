@@ -19,8 +19,68 @@ fn download(page: *J.Page, input: struct { selector: Text, filename: Text, conta
         return error.UnexpectedDownload;
 }
 
-fn workspace(page: *J.Page) !void {
+// Compare each destination against its own position on the initial page.
+// Capture after the examples mount so a late layout change cannot hide.
+const Header = struct {
+    const widths = [_]u16{ 1366, 768, 390, 320 };
+    baseline: [widths.len]?Text = @splat(null),
+    theme: ?Text = null,
+
+    fn check(self: *Header, page: *J.Page) !void {
+        const url = try page.url();
+        if (self.theme) |theme| {
+            if (!std.mem.eql(u8, theme, J.str(try page.eval("document.documentElement.dataset.theme"))))
+                return error.ThemeNotRetained;
+        }
+        for (widths, &self.baseline) |width, *baseline| {
+            _ = try page.command("Emulation.setDeviceMetricsOverride", .{
+                .width = width,
+                .height = 844,
+                .deviceScaleFactor = 1,
+                .mobile = width <= 390,
+            });
+            const geometry = try page.evaluate(
+                \\async width => {
+                \\  await document.fonts.ready;
+                \\  await new Promise(requestAnimationFrame);
+                \\  scrollTo({left:0, top:0, behavior:'instant'});
+                \\  if (innerWidth !== width || document.documentElement.scrollWidth > width)
+                \\    throw Error('Page overflow at ' + width);
+                \\  const header = document.querySelector('body > .site-header');
+                \\  const links = [...header.querySelectorAll('.site-nav a')];
+                \\  const files = ['index.html', 'basics.html', 'source.html', 'charts.html', 'diagrams.html', 'startup.html'];
+                \\  const current = location.pathname.split('/').pop() || 'index.html';
+                \\  const active = header.querySelectorAll('[aria-current="page"]');
+                \\  if (links.length !== files.length || active.length !== 1 ||
+                \\      !links.includes(active[0]) || active[0].href !== new URL(current, location.href).href)
+                \\    throw Error('Incorrect navigation for ' + current);
+                \\  const controls = [header.querySelector('.site-brand'),
+                \\    ...files.map(file => links.find(link => link.href === new URL(file, location.href).href)),
+                \\    header.querySelector('.theme-toggle')];
+                \\  return controls.map(control => {
+                \\    if (!control) throw Error('Missing header control on ' + current);
+                \\    const {x,y,width:w,height:h,right,bottom} = control.getBoundingClientRect();
+                \\    if (!w || !h || x < 0 || y < 0 || right > width || bottom > innerHeight)
+                \\      throw Error('Clipped control at ' + width + ': ' + control.textContent);
+                \\    return [x,y,w,h];
+                \\  });
+                \\}
+            , width);
+            const actual = try J.json(page.a, geometry);
+            if (baseline.*) |expected| {
+                if (!std.mem.eql(u8, expected, actual)) {
+                    std.debug.print("Header moved on {s} at {d}px\nExpected {s}\nFound    {s}\n", .{ url, width, expected, actual });
+                    return error.HeaderMoved;
+                }
+            } else baseline.* = actual;
+        }
+        _ = try page.command("Emulation.clearDeviceMetricsOverride", .{});
+    }
+};
+
+fn workspace(page: *J.Page, header: *Header) !void {
     try page.wait("!!window.workspace && !!document.querySelector('#task-title')");
+    try header.check(page);
     _ = try page.eval("window.originalInput = document.querySelector('#task-title'); void 0");
     try page.css("#task-title").fill("Check retained input");
     try page.wait(
@@ -28,37 +88,45 @@ fn workspace(page: *J.Page) !void {
         \\document.querySelector('#task-title') === window.originalInput &&
         \\document.querySelector('#tasks tbody').innerText.includes('Check retained input')
     );
+    try page.css("[aria-label='Increase font size']").click();
+    try page.wait("document.querySelector('[aria-label=\"Font size\"]').textContent === '110%'");
     const theme = J.str(try page.eval("document.documentElement.dataset.theme"));
     try page.css(".theme-toggle").click();
     try page.wait(try page.a.print("document.documentElement.dataset.theme !== {s}", .{try J.json(page.a, theme)}));
+    header.theme = J.str(try page.eval("document.documentElement.dataset.theme"));
     try page.reload();
     try page.wait("document.querySelector('#task-title')?.value === 'Check retained input'");
-    _ = try page.command("Emulation.setDeviceMetricsOverride", .{ .width = 390, .height = 844, .deviceScaleFactor = 1, .mobile = true });
-    try page.wait("innerWidth === 390 && document.documentElement.scrollWidth <= innerWidth");
-    _ = try page.command("Emulation.clearDeviceMetricsOverride", .{});
+    try page.wait("document.querySelector('[aria-label=\"Font size\"]').textContent === '110%'");
+    try header.check(page);
 }
 
 fn examples(page: *J.Page, base: Text) !void {
-    try workspace(page);
+    var header: Header = .{};
+    try workspace(page, &header);
     try visit(page, base, "basics.html");
     try page.css("#name").fill("Zig");
     try page.wait("document.querySelector('#greeting').textContent === 'Zig'");
     try page.role(.{ .role = "button", .name = "Increment" }).click();
     try page.wait("document.querySelector('.counter output').textContent === '1'");
+    try header.check(page);
     try visit(page, base, "charts.html");
     try page.css("#chart-data").fill("12, -8, 4");
     try page.role(.{ .role = "button", .name = "Update charts" }).click();
     try page.wait("document.querySelectorAll('.chart-bar').length === 3 && document.querySelectorAll('tbody tr').length === 3");
+    try header.check(page);
     try visit(page, base, "diagrams.html");
     try page.css("#flow-source").fill("flowchart LR\n Read[Input] --> Draw[Published SVG]");
     try page.role(.{ .role = "button", .name = "Render flowchart" }).click();
     try page.wait("document.querySelectorAll('#app svg').length === 2 && document.querySelector('#app svg').textContent.includes('Published SVG')");
+    try header.check(page);
     try download(page, .{ .selector = "[data-download='0']", .filename = "flowchart.svg", .contains = "Published SVG" });
     try visit(page, base, "source.html");
+    try header.check(page);
     try download(page, .{ .selector = "a[download][href='source/workspace.zig']", .filename = "workspace.zig", .contains = "@import(\"zg_gui\")" });
     try visit(page, base, "startup.html");
     try page.css("#name").fill("Manifest");
     try page.wait("document.querySelector('#greeting').textContent === 'Manifest'");
+    try header.check(page);
     try page.pump();
     for (page.requests.items) |req| {
         if (req.status >= 400) {
@@ -98,5 +166,5 @@ pub fn main(init: std.process.Init) !void {
         if (!std.mem.eql(u8, J.str(found), sha)) return error.DeploymentRevisionMismatch;
     }
     try examples(page, base);
-    std.debug.print("PASS: workspace, mobile layout, basics, charts, diagrams, downloads and shared startup ({s})\n", .{browser.version});
+    std.debug.print("PASS: workspace, stable navigation at {any}px, basics, charts, diagrams, downloads and shared startup ({s})\n", .{ Header.widths, browser.version });
 }

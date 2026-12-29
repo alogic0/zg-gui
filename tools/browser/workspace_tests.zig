@@ -152,38 +152,46 @@ test "browser workspace: whole task rows remain selectable after edits, sorting,
     );
 }
 
-test "browser workspace: theme persists across every demo page, reload and tabs, with safe storage fallback" {
+fn followDemo(guard: *harness.SessionGuard, comptime file: []const u8) !void {
+    try guard.session.click(".site-nav a[href=\"" ++ file ++ "\"]");
+    try guard.session.waitForFunction("location.pathname === '/web/" ++ file ++
+        "' && document.readyState === 'complete' && !document.querySelector('#app[aria-busy=true]')", 5000);
+    try guard.evalCheck("document.querySelector('.site-nav [aria-current=page]')?.getAttribute('href') === '" ++ file ++ "'");
+}
+
+test "browser workspace: theme follows demo links and remains usable when storage fails" {
     var guard = try Harness.getSession(std.testing.allocator, std.testing.io);
     defer guard.deinit();
     try guard.goto("/web/index.html");
-
+    try guard.session.waitForFunction("window.workspace", 5000);
     try guard.evalCheck(
-        \\async function waitFor(fn, timeout = 5000) {
-        \\  const t0 = Date.now();
-        \\  while (!fn()) {
-        \\    if (Date.now() - t0 > timeout) throw new Error('Timeout');
-        \\    await new Promise(r => setTimeout(r, 20));
-        \\  }
-        \\}
-        \\await waitFor(() => window.workspace || window.demo);
-        \\
         \\const toggle = document.querySelector('.theme-toggle');
-        \\assert.ok(toggle, 'Theme toggle not found');
-        \\
-        \\const initialTheme = document.documentElement.dataset.theme || 'light';
+        \\toggle.focus();
         \\toggle.click();
-        \\await waitFor(() => document.documentElement.dataset.theme !== initialTheme);
-        \\const newTheme = document.documentElement.dataset.theme;
-        \\assert.notEqual(initialTheme, newTheme);
-        \\
-        \\// Verify storage
-        \\assert.equal(localStorage.getItem('zg-gui.demo.theme'), newTheme);
-        \\
-        \\// Toggle back
-        \\toggle.click();
-        \\await waitFor(() => document.documentElement.dataset.theme === initialTheme);
-        \\assert.equal(document.documentElement.dataset.theme, initialTheme);
-        \\return true;
+        \\assert.equal(document.activeElement, toggle);
+        \\assert.equal(document.documentElement.dataset.theme, 'dark');
+        \\assert.equal(localStorage.getItem('zg-gui.demo.theme'), 'dark');
+    );
+
+    inline for (.{ "basics.html", "source.html", "charts.html", "diagrams.html", "startup.html", "index.html" }) |file| {
+        if (comptime !@import("browser_options").diagrams and std.mem.eql(u8, file, "diagrams.html")) continue;
+        try followDemo(&guard, file);
+        try guard.evalCheck(
+            \\assert.equal(document.documentElement.dataset.theme, 'dark', location.pathname);
+            \\assert.equal(getComputedStyle(document.querySelector('#app, main')).colorScheme, 'dark');
+            \\assert.match(document.querySelector('.theme-toggle').textContent, /light/i);
+        );
+        if (comptime std.mem.eql(u8, file, "startup.html")) {
+            try guard.evalCheck(
+                \\assert.equal(document.querySelector('#app').dataset.zgStatus, 'ready');
+                \\assert.ok(document.querySelector('.startup-guide .ready').checkVisibility());
+            );
+        }
+    }
+    try guard.evalCheck(
+        \\Object.defineProperty(window, 'localStorage', { get() { throw new DOMException('Denied', 'SecurityError'); } });
+        \\document.querySelector('.theme-toggle').click();
+        \\assert.equal(document.documentElement.dataset.theme, 'light');
     );
 }
 
@@ -220,42 +228,35 @@ test "browser workspace: tasks, drafts and view state survive page navigation an
     var guard = try Harness.getSession(std.testing.allocator, std.testing.io);
     defer guard.deinit();
     try guard.goto("/web/index.html");
-
+    try guard.session.waitForFunction("window.workspace", 5000);
     try guard.evalCheck(
-        \\async function waitFor(fn, timeout = 5000) {
-        \\  const t0 = Date.now();
-        \\  while (!fn()) {
-        \\    if (Date.now() - t0 > timeout) throw new Error('Timeout');
-        \\    await new Promise(r => setTimeout(r, 20));
-        \\  }
-        \\}
-        \\await waitFor(() => window.workspace);
-        \\
-        \\// Add task
-        \\const buttons = Array.from(document.querySelectorAll('button'));
-        \\const addBtn = buttons.find(b => b.textContent.includes('Add task'));
-        \\assert.ok(addBtn, 'Add task button not found');
-        \\addBtn.click();
-        \\
-        \\const titleInput = document.querySelector('#task-title');
-        \\titleInput.value = 'Keep this new task 🧭';
-        \\titleInput.dispatchEvent(new Event('input', { bubbles: true }));
-        \\
-        \\const notesInput = document.querySelector('#task-notes');
-        \\notesInput.value = 'Saved notes\n<&> 🧭';
-        \\notesInput.dispatchEvent(new Event('input', { bubbles: true }));
-        \\
-        \\// Check session serialization
-        \\const sessionKey = 'zg-gui.workspace.session:/web/';
-        \\const saved = sessionStorage.getItem(sessionKey);
-        \\assert.ok(saved && saved.length > 0, 'Session not saved in sessionStorage');
-        \\
-        \\// Reset demo restores default tasks
-        \\const resetBtn = Array.from(document.querySelectorAll('button')).find(b => b.textContent.includes('Reset demo'));
-        \\if (resetBtn) resetBtn.click();
-        \\const rows = document.querySelectorAll('tbody tr');
-        \\assert.equal(rows.length, 8);
-        \\return true;
+        \\document.querySelector('#tasks .panel-heading .button.primary').click();
+        \\const title = document.querySelector('#task-title');
+        \\title.value = 'Keep this new task 🧭';
+        \\title.dispatchEvent(new Event('input', { bubbles: true }));
+        \\const notes = document.querySelector('#task-notes');
+        \\notes.value = 'Saved notes\n<&> 🧭';
+        \\notes.dispatchEvent(new Event('input', { bubbles: true }));
+        \\document.querySelector('[aria-label="Increase font size"]').click();
+        \\assert.ok(sessionStorage.getItem('zg-gui.workspace.session:/web/'));
+    );
+
+    const restored =
+        \\assert.equal(document.querySelector('#task-title').value, 'Keep this new task 🧭');
+        \\assert.equal(document.querySelector('#task-notes').value, 'Saved notes\n<&> 🧭');
+        \\assert.equal(document.querySelector('[aria-label="Font size"]').textContent, '110%');
+        \\assert.equal(document.querySelectorAll('#tasks tbody tr').length, 9);
+    ;
+    try followDemo(&guard, "source.html");
+    try followDemo(&guard, "index.html");
+    try guard.evalCheck(restored);
+    try guard.session.reload();
+    try guard.session.waitForFunction("performance.getEntriesByType('navigation')[0]?.type === 'reload' && window.workspace", 5000);
+    try guard.evalCheck(restored);
+    try guard.evalCheck(
+        \\Array.from(document.querySelectorAll('button')).find(b => b.textContent.includes('Reset demo')).click();
+        \\assert.equal(document.querySelectorAll('#tasks tbody tr').length, 8);
+        \\assert.equal(document.querySelector('[aria-label="Font size"]').textContent, '110%');
     );
 }
 
@@ -372,37 +373,41 @@ test "browser workspace: capacity, mobile navigation, source links and static su
     );
 }
 
-test "browser workspace: font controls scale text without losing edits, identity or focus" {
+test "browser workspace: text zoom preserves the site header, edits and input focus" {
     var guard = try Harness.getSession(std.testing.allocator, std.testing.io);
     defer guard.deinit();
-    try guard.goto("/index.html");
-
+    try guard.session.setDeviceMetrics(1366, 900);
+    try guard.goto("/web/index.html");
+    try guard.session.waitForFunction("window.workspace", 5000);
     try guard.evalCheck(
-        \\async function waitFor(fn, timeout = 5000) {
-        \\  const t0 = Date.now();
-        \\  while (!fn()) {
-        \\    if (Date.now() - t0 > timeout) throw new Error('Timeout');
-        \\    await new Promise(r => setTimeout(r, 20));
-        \\  }
-        \\}
-        \\await waitFor(() => window.workspace);
-        \\
-        \\const buttons = Array.from(document.querySelectorAll('button'));
-        \\const inc = buttons.find(b => b.textContent.includes('Increase font size') || b.getAttribute('aria-label') === 'Increase font size');
-        \\const dec = buttons.find(b => b.textContent.includes('Decrease font size') || b.getAttribute('aria-label') === 'Decrease font size');
-        \\const sizeLabel = document.querySelector('[aria-label="Font size"], .font-size-label');
-        \\
-        \\if (inc) inc.click();
-        \\if (sizeLabel) assert.equal(sizeLabel.textContent.trim(), '110%');
-        \\
-        \\if (inc) { inc.click(); inc.click(); inc.click(); }
-        \\if (sizeLabel) assert.equal(sizeLabel.textContent.trim(), '140%');
-        \\if (inc) assert.ok(inc.disabled, 'Increase button should be disabled at max');
-        \\
-        \\// Reset demo resets font size
-        \\const resetBtn = buttons.find(b => b.textContent.includes('Reset demo'));
-        \\if (resetBtn) resetBtn.click();
-        \\return true;
+        \\const inc = document.querySelector('[aria-label="Increase font size"]');
+        \\const dec = document.querySelector('[aria-label="Decrease font size"]');
+        \\const label = document.querySelector('[aria-label="Font size"]');
+        \\const title = document.querySelector('#task-title');
+        \\title.focus({ preventScroll: true });
+        \\title.value = 'Still editing';
+        \\title.dispatchEvent(new Event('input', { bubbles: true }));
+        \\const header = document.querySelector('.site-header');
+        \\const layout = () => Array.from(header.querySelectorAll('a, button'), el => el.getBoundingClientRect().toJSON());
+        \\const initial = layout();
+        \\const size = () => parseFloat(getComputedStyle(document.querySelector('.workspace')).fontSize);
+        \\const base = size();
+        \\const check = expected => {
+        \\  assert.equal(label.textContent, expected);
+        \\  assert.equal(document.querySelector('.site-header'), header);
+        \\  assert.deepEqual(layout(), initial, 'Header moved at ' + expected);
+        \\  assert.equal(document.querySelector('#task-title'), title);
+        \\  assert.equal(document.activeElement, title);
+        \\  assert.equal(title.value, 'Still editing');
+        \\};
+        \\inc.click();
+        \\check('110%');
+        \\for (let i = 0; i < 3; i++) inc.click();
+        \\check('140%');
+        \\assert.ok(inc.disabled && size() > base);
+        \\for (let i = 0; i < 6; i++) dec.click();
+        \\check('80%');
+        \\assert.ok(dec.disabled && size() < base);
     );
 }
 

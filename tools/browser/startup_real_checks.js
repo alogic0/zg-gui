@@ -21,4 +21,28 @@ const restarted=await start({root,manifest:'/startup.json'});assert.equal(root.q
 const missing=document.createElement('div');missing.dataset.zgApp='/missing-startup.json';missing.dataset.zgError='Unable to start';document.body.append(missing);
 const failures=[];await startDeclaredApps({onError:e=>failures.push(e)});
 assert.equal(getApp(root),restarted);assert.equal(missing.dataset.zgStatus,'error');assert.equal(missing.textContent,'Unable to start');assert.equal(failures.length,1);
-restarted.dispose();other.remove();missing.remove();return true;
+restarted.dispose();other.remove();missing.remove();
+
+// The document's header must remain usable even if this mount fails to load.
+const header = document.querySelector('.site-header');
+const toggle = header.querySelector('.theme-toggle');
+const guide = document.querySelector('.startup-guide');
+scrollTo({top: 0, behavior: 'instant'}); // Earlier input focus scrolled the page.
+const positions = () => [...header.querySelectorAll('a,button')].map(control => control.getBoundingClientRect().toJSON());
+const initial = positions();
+const failed = start({root, manifest:'/missing-startup.json', onError:e => failures.push(e)});
+assert.ok(guide.querySelector('.starting').checkVisibility());
+toggle.focus();
+toggle.click();
+await failed.catch(() => {});
+assert.equal(root.dataset.zgStatus, 'error');
+assert.ok(guide.querySelector('.failed').checkVisibility());
+assert.equal(document.activeElement, toggle);
+assert.equal(document.documentElement.dataset.theme, 'dark');
+assert.deepEqual(positions(), initial);
+const recovered = await start({root, manifest:'/startup.json'});
+assert.ok(guide.querySelector('.ready').checkVisibility());
+assert.equal(document.querySelector('.site-header'), header);
+assert.deepEqual(positions(), initial);
+recovered.dispose();
+return true;
