@@ -281,11 +281,40 @@ test "browser workspace: invalid snapshots and unavailable storage leave a usabl
         \\const status = document.querySelector('[data-save-status]');
         \\assert.equal(document.querySelectorAll('tbody tr').length, 8);
         \\assert.match(status.textContent, /could not be restored/);
-        \\Object.defineProperty(window, 'sessionStorage', { get() { throw new DOMException('Denied', 'SecurityError'); } });
+        \\const key = 'zg-gui.workspace.session:/web/';
+        \\assert.equal(atob(sessionStorage.getItem(key)).slice(0,4), 'ZGW1');
+        \\window.workspace.dispatch({action:999});
+        \\assert.match(status.textContent, /could not be restored/);
+        \\const store = sessionStorage;
+        \\Object.defineProperty(window, 'sessionStorage', { configurable:true, get() { throw new DOMException('Denied', 'SecurityError'); } });
         \\document.querySelector('[data-add-task]').click();
         \\await Promise.resolve();
         \\assert.equal(document.querySelectorAll('tbody tr').length, 9);
         \\assert.match(status.textContent, /Saving unavailable/);
+        \\Object.defineProperty(window, 'sessionStorage', { value:store });
+        \\document.querySelector('[aria-label="Increase font size"]').click();
+        \\assert.match(status.textContent, /Saved in this tab/);
+        \\assert.equal(atob(store.getItem(key)).charCodeAt(4), 9);
+    );
+}
+
+test "browser workspace: view transfers validate memory and reject truncated UTF-8 and JSON" {
+    var guard = try Harness.getSession(std.testing.allocator, std.testing.io);
+    defer guard.deinit();
+    try openWorkspace(&guard);
+    try guard.evalCheck(
+        \\const {readView, writeView} = await import('/web/workspace-session.js');
+        \\const wasm = { memory: new WebAssembly.Memory({ initial: 1 }) };
+        \\const length = writeView(wasm, 64, 12, '"🧭"');
+        \\assert.equal(length, 6);
+        \\assert.equal(readView(wasm, 64, length, 12), '🧭');
+        \\const fails = fn => { try { fn(); } catch { return true; } return false; };
+        \\for (const args of [[64,0,12], [64,6,5], [-1,6,12], [64.5,6,12], [64,6,65536], [64,3,12], [64,5,12]]) {
+        \\  assert.ok(fails(() => readView(wasm, ...args)));
+        \\}
+        \\assert.ok(fails(() => writeView(wasm, 64, 3, '🧭')));
+        \\assert.ok(fails(() => writeView(wasm, 65535, 2, 'ok')));
+        \\assert.ok(!('wasm' in window.workspace));
     );
 }
 

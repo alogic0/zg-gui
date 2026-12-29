@@ -1,61 +1,49 @@
 import { mount } from './runtime.js';
 
-// Only this synthetic example owns these snapshot hooks and storage policy.
+const encoder = new TextEncoder();
+const decoder = new TextDecoder('utf-8', { fatal: true });
+
+function bytes(wasm, pointer, length, capacity) {
+  if (![pointer, length, capacity].every(Number.isSafeInteger) || pointer < 0 ||
+      length <= 0 || length > capacity || pointer + capacity > wasm.memory.buffer.byteLength)
+    throw new RangeError('Invalid workspace buffer');
+  return new Uint8Array(wasm.memory.buffer, pointer, length);
+}
+
+export function writeView(wasm, pointer, capacity, text) {
+  const { read, written } = encoder.encodeInto(text, bytes(wasm, pointer, capacity, capacity));
+  if (read !== text.length) throw new RangeError('Workspace input exceeds capacity');
+  return written;
+}
+
+export function readView(wasm, pointer, length, capacity) {
+  return JSON.parse(decoder.decode(bytes(wasm, pointer, length, capacity)));
+}
+
 export async function loadWorkspace({ root, url, createPatchListener }) {
   const resource = new URL(url, document.baseURI);
-  const key = `zg-gui.workspace.session:${new URL('.', resource).pathname}`;
+  const key = 'zg-gui.workspace.session:' + new URL('.', resource).pathname;
   const response = await fetch(resource);
-  if (!response.ok) throw new Error(`WASM fetch failed: ${response.status}`);
-  const { instance } = await WebAssembly.instantiate(await response.arrayBuffer());
-  const wasm = instance.exports;
-  const capacity = wasm.getSessionCapacity();
-  let message = 'Saved in this tab · survives page changes and reloads';
-  let invalid = false;
-  let disposed = false;
-  let patching = false;
-  const paint = () => {
-    if (!disposed) {
-      const status = root.querySelector('[data-save-status]');
-      if (status && status.textContent !== message) status.textContent = message;
-    }
-  };
+  if (!response.ok) throw new Error('WASM fetch failed: ' + response.status);
+  const { instance: { exports: wasm } } = await WebAssembly.instantiate(await response.arrayBuffer());
+  const address = wasm.getSessionTextBuffer(), capacity = wasm.getSessionTextCapacity();
+  const read = length => decoder.decode(bytes(wasm, address, length, capacity));
   try {
     const saved = sessionStorage.getItem(key);
-    if (saved !== null) {
-      try {
-        if (saved.length > Math.ceil(capacity / 3) * 4) throw new Error('Oversized snapshot');
-        const binary = atob(saved);
-        if (binary.length > capacity) throw new Error('Oversized snapshot');
-        const bytes = new Uint8Array(wasm.memory.buffer, wasm.getSessionBuffer(), binary.length);
-        for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
-        invalid = wasm.restoreSession(bytes.length) !== 1;
-      } catch { invalid = true; }
-    }
-  } catch { /* A denied store is reported by the save attempt below. */ }
+    if (saved !== null) wasm.restoreStored(writeView(wasm, address, capacity, saved));
+  } catch { wasm.restoreStored(0); }
 
-  const save = () => {
+  function save() {
     try {
-      const length = wasm.saveSession();
-      if (!length || length > capacity) throw new Error('Snapshot failed');
-      const bytes = new Uint8Array(wasm.memory.buffer, wasm.getSessionBuffer(), length);
-      let binary = '';
-      for (let i = 0; i < bytes.length; i += 8192) binary += String.fromCharCode(...bytes.subarray(i, i + 8192));
-      sessionStorage.setItem(key, btoa(binary));
-      message = invalid ? 'Saved data could not be restored · sample loaded in this tab'
-        : 'Saved in this tab · survives page changes and reloads';
-    } catch {
-      message = 'Saving unavailable · leaving or reloading may lose changes';
-    }
-    // The host applies the returned patch before updating browser-owned feedback.
-    queueMicrotask(paint);
-  };
+      sessionStorage.setItem(key, read(wasm.saveStored()));
+      return true;
+    } catch { return false; }
+  }
+
+  // Moving a focused element may synchronously fire change and focus events.
+  let patching = false;
   const mutate = method => (...args) => {
     const length = wasm[method](...args);
-    // Hidden task changes can commit without emitting any DOM commands.
-    if (method !== 'dispatch' || args[0] !== 8) invalid = false;
-    save();
-    // Moving a focused row can fire change, blur and focusin synchronously.
-    // Those events belong to this render and must not start another one.
     patching = true;
     return length;
   };
@@ -64,10 +52,12 @@ export async function loadWorkspace({ root, url, createPatchListener }) {
     root, wasm: { ...wasm, dispatch: mutate('dispatch'), setInput: mutate('setInput') },
     onPatch(node) {
       patching = false;
+      const status = root.querySelector('[data-save-status]');
+      const message = read(wasm.sessionFeedback(Number(save())));
+      if (status && status.textContent !== message) status.textContent = message;
       inspect?.(node);
     },
   });
-  save();
-  paint();
-  return Object.freeze({ ...app, isPatching: () => patching, dispose() { disposed = true; app.dispose(); } });
+  // The row adapter uses these exports. The public demo handle omits them.
+  return Object.freeze(Object.defineProperty({ ...app, isPatching: () => patching }, 'wasm', { value: wasm }));
 }

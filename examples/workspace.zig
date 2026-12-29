@@ -628,6 +628,102 @@ pub export fn restoreSession(length: u32) u32 {
     return 1;
 }
 
+// The browser stores text. Keep the binary ZGW1 hooks compatible with
+// previous builds and use a separate bounded transfer for the stored form.
+const base64 = std.base64.standard;
+var session_text: [base64.Encoder.calcSize(session_buffer.len)]u8 = undefined;
+var restore_failed = false;
+const WriteResult = enum(u32) { unavailable, saved };
+
+pub export fn getSessionTextBuffer() usize {
+    return @intFromPtr(&session_text);
+}
+pub export fn getSessionTextCapacity() u32 {
+    return session_text.len;
+}
+pub export fn saveStored() u32 {
+    const length = saveSession();
+    if (length == 0) return 0;
+    return @intCast(base64.Encoder.encode(&session_text, session_buffer[0..length]).len);
+}
+pub export fn restoreStored(length: u32) u32 {
+    if (mounted or session_prepared) return 0;
+    restore_failed = true;
+    if (length > session_text.len) return 0;
+    const encoded = session_text[0..length];
+    const size = base64.Decoder.calcSizeForSlice(encoded) catch return 0;
+    if (size > session_buffer.len) return 0;
+    base64.Decoder.decode(session_buffer[0..size], encoded) catch return 0;
+    if (restoreSession(@intCast(size)) == 0) return 0;
+    restore_failed = false;
+    return 1;
+}
+
+// A storage report never replaces the render being inspected. The borrowed
+// status string shares the text transfer buffer with the encoded snapshot.
+pub export fn sessionFeedback(result: u32) u32 {
+    const write = std.enums.fromInt(WriteResult, result) orelse return 0;
+    if (mode == .patch and output_len != 0) restore_failed = false;
+    const message: []const u8 = switch (write) {
+        .unavailable => "Saving unavailable · leaving or reloading may lose changes",
+        .saved => if (restore_failed)
+            "Saved data could not be restored · sample loaded in this tab"
+        else
+            "Saved in this tab · survives page changes and reloads",
+    };
+    @memcpy(session_text[0..message.len], message);
+    return @intCast(message.len);
+}
+
+test "stored text round trips legacy bytes and rejects hostile lengths before mount" {
+    _ = init();
+    inputForTest(Field.title.kind(3), "Retain <&> 🧭");
+    const original = try std.testing.allocator.dupe(u8, session_buffer[0..saveSession()]);
+    defer std.testing.allocator.free(original);
+    const text = try std.testing.allocator.dupe(u8, session_text[0..saveStored()]);
+    defer std.testing.allocator.free(text);
+    try std.testing.expect(std.mem.startsWith(u8, text, "WkdXMQ"));
+    mounted = false;
+    defer {
+        mounted = true;
+        session_prepared = false;
+        restore_failed = false;
+    }
+    state = seed();
+    @memset(&session_text, 'A');
+    for ([_]u32{ 0, 1, 4, session_text.len, session_text.len + 1 }) |length| {
+        try std.testing.expectEqual(@as(u32, 0), restoreStored(length));
+        try std.testing.expect(!session_prepared);
+        try std.testing.expectEqualStrings("Build the component library", state.tasks[2].title.slice());
+    }
+    @memcpy(session_text[0..text.len], text);
+    session_text[5] = '%';
+    try std.testing.expectEqual(@as(u32, 0), restoreStored(@intCast(text.len)));
+    @memcpy(session_text[0..text.len], text);
+    try std.testing.expectEqual(@as(u32, 1), restoreStored(@intCast(text.len)));
+    try std.testing.expectEqual(@as(u32, 0), restoreStored(0));
+    _ = init();
+    try std.testing.expectEqualStrings("Retain <&> 🧭", state.tasks[2].title.slice());
+    try std.testing.expectEqualSlices(u8, original, session_buffer[0..saveSession()]);
+    try std.testing.expectEqual(@as(u32, 0), restoreStored(@intCast(text.len)));
+}
+
+test "session feedback reflects restore and storage outcomes without disturbing patches" {
+    mounted = false;
+    _ = restoreStored(0);
+    _ = init();
+    try std.testing.expectEqual(@as(u32, 0), sessionFeedback(2));
+    try std.testing.expect(std.mem.indexOf(u8, session_text[0..sessionFeedback(1)], "could not be restored") != null);
+    _ = dispatch(999, 0);
+    try std.testing.expect(std.mem.indexOf(u8, session_text[0..sessionFeedback(1)], "could not be restored") != null);
+    _ = dispatch(@backingInt(Action.add), 0);
+    const stream = try std.testing.allocator.dupe(u8, output[0..output_len]);
+    defer std.testing.allocator.free(stream);
+    try std.testing.expect(std.mem.startsWith(u8, session_text[0..sessionFeedback(0)], "Saving unavailable"));
+    try std.testing.expect(std.mem.startsWith(u8, session_text[0..sessionFeedback(1)], "Saved in this tab"));
+    try std.testing.expectEqualSlices(u8, stream, output[0..output_len]);
+}
+
 fn inputForTest(kind: u32, value: []const u8) void {
     @memcpy(exchange[0..value.len], value);
     _ = setInput(kind, @intCast(value.len));
