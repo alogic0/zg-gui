@@ -6,6 +6,7 @@ pub const Features = struct {
     prepaint: bool = false,
     files: bool = false,
     navigation: bool = false,
+    responses: bool = false,
 };
 
 pub const SiteFile = struct {
@@ -83,6 +84,7 @@ fn appFiles(b: *std.Build, dependency: *std.Build.Dependency, app: App) []const 
         .{ app.features.prepaint, "prepaint.js" },
         .{ app.features.files, "file-host.js" },
         .{ app.features.navigation, "navigation.js" },
+        .{ app.features.responses, "response-host.js" },
     }) |entry| {
         if (entry[0]) files.append(b.allocator, .{
             .path = "gui/" ++ entry[1],

@@ -95,6 +95,9 @@ For applications that keep the UI mounted across routes, the optional
 [navigation adapter](docs/browser-navigation.md) handles Back, Forward,
 draft guards and scroll restoration after asynchronous rendering.
 
+The optional [response helpers](docs/browser-responses.md) decode bounded
+UTF-8 streams and trigger browser downloads from Blobs.
+
 ## Verify
 
 Install Chrome or Chromium on Linux for the native browser checks. The

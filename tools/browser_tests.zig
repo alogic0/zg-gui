@@ -9,6 +9,7 @@ pub const diagram_tests = if (@import("browser_options").diagrams) @import("brow
 pub const chart_tests = @import("browser/chart_tests.zig");
 pub const browser_requests_tests = @import("browser/browser_requests_tests.zig");
 pub const file_host_tests = @import("browser/file_host_tests.zig");
+pub const response_host_tests = @import("browser/response_host_tests.zig");
 pub const startup_tests = @import("browser/startup_tests.zig");
 pub const math_tests = @import("browser/math_tests.zig");
 pub const navigation_tests = @import("browser/navigation_tests.zig");

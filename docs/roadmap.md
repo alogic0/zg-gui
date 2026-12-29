@@ -15,6 +15,10 @@ Observed breakpoint updates outside observer delivery are verified under
 
 ## Available capabilities
 
+- [x] Optional [browser responses](browser-responses.md) for bounded UTF-8
+  decoding and Blob downloads under
+  [request 096](requests/096-browser-responses.md).
+
 - [x] Opt-in [browser navigation](browser-navigation.md) with traversal
   guards and deferred position restoration under
   [request 094](requests/094-browser-navigation.md).

@@ -13,6 +13,7 @@
     "./browser-host": "./web/browser-host.js",
     "./startup": "./web/startup.js",
     "./navigation": "./web/navigation.js",
+    "./response-host": "./web/response-host.js",
     "./file-host": "./web/file-host.js"
   },
   "scripts": {

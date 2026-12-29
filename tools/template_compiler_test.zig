@@ -480,6 +480,11 @@ test "template compiler: independent Zig package compiles and imports its own HT
             \\        .app = .{ .artifact = app, .features = .{ .navigation = true } },
             \\    });
             \\    b.installDirectory(.{ .source_dir = routed, .install_dir = .prefix, .install_subdir = "routed" });
+            \\    const responses = api.addStaticSite(b, .{
+            \\        .dependency = host, .pages = pages, .assets = assets,
+            \\        .app = .{ .artifact = app, .features = .{ .responses = true } },
+            \\    });
+            \\    b.installDirectory(.{ .source_dir = responses, .install_dir = .prefix, .install_subdir = "responses" });
             \\    api.addWebApp(b, .{ .dependency = host, .artifact = app });
             \\}
         ;
@@ -552,10 +557,11 @@ test "template compiler: independent Zig package compiles and imports its own HT
     try out.access(io, "web/counter.wasm", .{});
     try std.testing.expectError(error.FileNotFound, out.access(io, "web/gui/file-host.js", .{}));
     try std.testing.expectError(error.FileNotFound, out.access(io, "web/gui/navigation.js", .{}));
+    try std.testing.expectError(error.FileNotFound, out.access(io, "web/gui/response-host.js", .{}));
     const default_manifest = try out.readFileAlloc(io, "web/app.json", alloc, .limited(4096));
     defer alloc.free(default_manifest);
     try std.testing.expectEqualStrings("{\"version\":1,\"wasm\":\"./counter.wasm\",\"browser\":false,\"math\":false}", default_manifest);
-    inline for (.{ .plain, .interactive, .routed }) |site| {
+    inline for (.{ .plain, .interactive, .routed, .responses }) |site| {
         const name = @tagName(site);
         const page = try out.readFileAlloc(io, name ++ "/guide/index.html", alloc, .limited(256));
         defer alloc.free(page);
@@ -580,10 +586,17 @@ test "template compiler: independent Zig package compiles and imports its own HT
                 try std.testing.expectEqualStrings("{\"version\":2,\"wasm\":\"./counter.wasm\",\"browser\":false,\"math\":false,\"files\":true}", manifest);
                 try folder.access(io, "gui/file-host.js", .{});
                 try std.testing.expectError(error.FileNotFound, folder.access(io, "gui/navigation.js", .{}));
+                try std.testing.expectError(error.FileNotFound, folder.access(io, "gui/response-host.js", .{}));
             } else {
                 try std.testing.expectEqualStrings(default_manifest, manifest);
-                try folder.access(io, "gui/navigation.js", .{});
                 try std.testing.expectError(error.FileNotFound, folder.access(io, "gui/file-host.js", .{}));
+                if (site == .routed) {
+                    try folder.access(io, "gui/navigation.js", .{});
+                    try std.testing.expectError(error.FileNotFound, folder.access(io, "gui/response-host.js", .{}));
+                } else {
+                    try folder.access(io, "gui/response-host.js", .{});
+                    try std.testing.expectError(error.FileNotFound, folder.access(io, "gui/navigation.js", .{}));
+                }
             }
         }
     }

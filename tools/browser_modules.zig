@@ -13,6 +13,7 @@ const runtime = [_]Module{
     .{ .name = "node-registry.js", .why_browser = "Retain live DOM references for Zig node IDs." },
     .{ .name = "prepaint.js", .why_browser = "Apply presentation before browser paint and Wasm startup." },
     .{ .name = "projection-worker.js", .why_browser = "Run Wasm inside a web worker and transfer results." },
+    .{ .name = "response-host.js", .why_browser = "Read Fetch streams and trigger Blob downloads with temporary object URLs." },
     .{ .name = "runtime.js", .why_browser = "Connect browser events, Wasm exports and host operations." },
     .{ .name = "startup.js", .why_browser = "Mount applications declared by the host document." },
     .{ .name = "worker-host.js", .why_browser = "Connect worker messages to the main-thread DOM." },

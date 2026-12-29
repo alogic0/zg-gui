@@ -40,6 +40,10 @@ Select `.navigation = true` to install the [navigation adapter](browser-navigati
 The application creates its own navigation owner after mounting. This feature
 leaves the startup manifest unchanged.
 
+Select `.responses = true` to install the [response helpers](browser-responses.md)
+for streamed UTF-8 decoding and Blob downloads. Applications import this
+module directly. The manifest stays unchanged.
+
 Consumer HTML supplies the root, manifest URL and initial/error presentation:
 
 ```html
