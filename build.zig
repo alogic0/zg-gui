@@ -462,6 +462,18 @@ pub fn build(b: *std.Build) void {
         .{ .name = "cdp", .module = cdp },
         .{ .name = "browser_options", .module = browser_options.createModule() },
     };
+    const pages = b.addRunArtifact(b.addExecutable(.{
+        .name = "test-pages",
+        .root_module = b.createModule(.{
+            .root_source_file = b.path("tools/pages.zig"),
+            .target = b.graph.host,
+            .optimize = .debug,
+            .imports = &browser_imports,
+        }),
+    }));
+    pages.addPassthruArgs();
+    pages.has_side_effects = true;
+    b.step("test-pages", "Exercise a hosted example site in Chrome (-- BASE_URL [REVISION])").dependOn(&pages.step);
     const tools_tests = b.addTest(.{
         .root_module = b.createModule(.{
             .root_source_file = b.path("tools/tools_test.zig"),
