@@ -89,10 +89,24 @@ zig build serve -Ddiagrams=true
 
 Open `http://127.0.0.1:4180/diagrams.html`. Each source editor has an explicit
 render action, inline error recovery and reset. Invalid input preserves its
-accepted drawing. Download SVG exports the accepted scene through the engine
-and embeds the current theme's shared paint stylesheet. Both editors support
-native keyboard operation; the panels stack on narrow screens. Source edits are
-transient; theme preference follows the other examples.
+accepted drawing. Both editors support native keyboard operation and stack
+on narrow screens. Source edits are transient. Theme preference follows the
+other examples.
+
+Download SVG captures the accepted source at activation. Zig projects both
+buttons as busy, ignores overlapping requests and restores focus only when
+the initiating button had focus and focus fell back to the document body.
+The browser reads the computed CSS properties that Zig requests. Zig checks
+the seven three- or six-digit hexadecimal colors, combines them with the
+shared `diagram-paint.css` embedded at build time, and supplies the filename
+and SVG bytes. The standalone file needs no external stylesheet. The raw
+`exportSvg` entry point remains available for unstyled exports.
+
+The browser hands the SVG Blob to a temporary download link. A successful
+status means the link was activated. The browser decides where to save the
+file and does not report completion to the page. Invalid colors, capacity
+errors and failed delivery release both controls for retry. Disposal cancels
+an outstanding request and late results cannot update a subsequent request.
 
 `-Ddiagrams=true` enables the example and diagram checks. Normal builds leave the
 lazy layout dependency unused. An isolated core-only package copy was also built
@@ -109,8 +123,9 @@ independently of the test executable.
 
 Browser verification covers both source editors, named-participant reordering,
 retained SVG/shape/label/input identities, focus, insertion/removal, two marker
-namespaces, invalid and empty sources, recovery, valid XML export, download
-failure, keyboard activation, themes and a 390px viewport. The runs write
+namespaces, invalid and empty sources, recovery, themed SVG Blob contents,
+overlapping downloads, cancellation, failed delivery, keyboard activation,
+themes and a 390px viewport. The runs write
 measurements, desktop/mobile screenshots and the UI audit under `zig-out`.
 
 Framework evidence is tracked in request 077. These checks establish provider
@@ -120,10 +135,12 @@ behavior; consumer visual acceptance and interaction policy remain separate.
 
 The example admits 32 nodes/participants, 64 links/events and 128 drawing
 primitives per scene. Editor markup limits each source to 1024 UTF-16 code units;
-the UTF-8 exchange and owned source buffers hold 4096 bytes. Each primitive's
+the UTF-8 exchange and owned source buffers each hold 4096 bytes, including
+the copy reserved for an active download. Each primitive's
 serialized identity fits 128 bytes. A shared fixed allocator reserves 512 KiB
 for both scenes and layout scratch; HTML scratch, patch output and SVG export
-each reserve 128 KiB. The WASM stack reserves 1 MiB. Exceeding admission or output
+each reserve 128 KiB. The SVG limit includes the embedded style. The WASM
+stack reserves 1 MiB. Exceeding admission or output
 capacity preserves the prior accepted drawing and reports an inline error.
 
 Recorded with Zig 0.17.0, safe optimization, stripped wasm32-freestanding, and

@@ -67,6 +67,87 @@ test "browser diagrams: retained geometry focus two namespaces failed sources an
     try file.writeStreamingAll(std.testing.io, screenshot);
 }
 
+test "browser diagrams: busy projection, themed downloads, cancellation and focus" {
+    var guard = try Harness.getSession(std.testing.allocator, std.testing.io);
+    defer guard.deinit();
+    try guard.goto("/diagrams.html");
+    try guard.evalCheck(
+        \\for (let i = 0; !window.diagramExample && i < 250; i++) await new Promise(r => setTimeout(r, 20));
+        \\const app = window.diagramExample, root = document.querySelector('#app');
+        \\assert.ok(app, root.textContent);
+        \\const buttons = [...root.querySelectorAll('button[data-download]')], [flow, sequence] = buttons;
+        \\const status = root.querySelector('#download-status'), input = root.querySelector('#flow-source');
+        \\const originalSvg = root.querySelector('svg'), memory = app.wasm.memory.buffer.byteLength;
+        \\const links = [], errors = [], originalError = console.error;
+        \\function observe(event) {
+        \\  if (event.target.matches('a[download]')) { event.preventDefault(); links.push(event.target); }
+        \\}
+        \\document.addEventListener('click', observe, true);
+        \\try {
+        \\  for (const index of [-1, 2, 0.2, 2 ** 32, '0', NaN]) await app.download(index);
+        \\  assert.equal(links.length, 0);
+        \\  flow.focus();
+        \\  const first = app.download(0), overlap = app.download(1);
+        \\  assert.ok(buttons.every(b => b.disabled && b.getAttribute('aria-busy') === 'true'));
+        \\  assert.equal(status.textContent, 'Preparing SVG…');
+        \\  await Promise.all([first, overlap]);
+        \\  assert.equal(links.length, 1);
+        \\  assert.ok(document.activeElement === flow);
+        \\  assert.equal(links[0].download, 'flowchart.svg');
+        \\  assert.ok(!links[0].isConnected);
+        \\  assert.ok(buttons.every(b => !b.disabled && b.getAttribute('aria-busy') !== 'true'));
+        \\  assert.ok(originalSvg === root.querySelector('svg') && status === root.querySelector('#download-status'));
+        \\  const verify = async (link, label) => {
+        \\    const blob = await (await fetch(link.href)).blob();
+        \\    assert.equal(blob.type, 'image/svg+xml');
+        \\    const xml = new DOMParser().parseFromString(await blob.text(), 'image/svg+xml');
+        \\    assert.ok(!xml.querySelector('parsererror') && xml.documentElement.textContent.includes(label));
+        \\    const css = xml.querySelector('style').textContent;
+        \\    assert.ok(css.includes('.zig-diagram-node-box'));
+        \\    for (const key of ['--ink', '--muted', '--surface', '--accent', '--tint', '--input', '--line'])
+        \\      assert.ok(css.includes(key + ':' + getComputedStyle(document.documentElement).getPropertyValue(key).trim() + ';'));
+        \\  };
+        \\  await verify(links[0], 'Read source');
+        \\  document.querySelector('.theme-toggle').click();
+        \\  sequence.focus();
+        \\  const second = app.download(1);
+        \\  input.focus();
+        \\  await second;
+        \\  assert.ok(document.activeElement === input);
+        \\  assert.equal(links[1].download, 'sequence.svg');
+        \\  await verify(links[1], 'Render this source');
+        \\  document.querySelector('.theme-toggle').click();
+        \\  console.error = error => errors.push(error);
+        \\  document.documentElement.style.setProperty('--ink', '#zzz');
+        \\  await app.download(0);
+        \\  assert.equal(errors.length, 1);
+        \\  assert.equal(links.length, 2);
+        \\  assert.equal(status.textContent, 'The SVG could not download. Try again.');
+        \\  assert.ok(buttons.every(b => !b.disabled));
+        \\  document.documentElement.style.removeProperty('--ink');
+        \\  flow.click();
+        \\  await Promise.resolve();
+        \\  assert.equal(links.length, 3);
+        \\  assert.equal(status.textContent, 'SVG downloaded.');
+        \\  const cancelled = app.download(1);
+        \\  app.dispose();
+        \\  await cancelled;
+        \\  await app.download(1);
+        \\  flow.click();
+        \\  assert.equal(links.length, 3);
+        \\  assert.equal(errors.length, 1);
+        \\  assert.equal(status.textContent, '');
+        \\  assert.ok(buttons.every(b => !b.disabled));
+        \\  assert.equal(app.wasm.memory.buffer.byteLength, memory);
+        \\} finally {
+        \\  document.documentElement.style.removeProperty('--ink');
+        \\  document.removeEventListener('click', observe, true);
+        \\  console.error = originalError;
+        \\}
+        \\return true;
+    );
+}
+
 test "browser diagrams: keyboard theme narrow layout export effect and measurements" {
     var guard = try Harness.getSession(std.testing.allocator, std.testing.io);
     defer guard.deinit();
@@ -95,15 +176,12 @@ test "browser diagrams: keyboard theme narrow layout export effect and measureme
         \\fresh.exports.setInput(1, encoded.length); fresh.exports.dispatch(1, 0);
         \\const patch = new TextDecoder().decode(new Uint8Array(fresh.exports.memory.buffer, fresh.exports.getRenderBuffer(), fresh.exports.getRenderLength()));
         \\assert.ok(patch.includes('T\t') && !patch.includes('H\t') && !patch.includes('J\t'));
-        \\const oldCreate = URL.createObjectURL, oldRevoke = URL.revokeObjectURL, oldClick = HTMLAnchorElement.prototype.click;
-        \\let blob, clicked = false; URL.createObjectURL = value => { blob = value; return 'blob:test'; }; URL.revokeObjectURL = () => {}; HTMLAnchorElement.prototype.click = function() { clicked = this.download === 'flowchart.svg'; };
-        \\try { await app.download(0); } finally { URL.createObjectURL = oldCreate; URL.revokeObjectURL = oldRevoke; HTMLAnchorElement.prototype.click = oldClick; }
-        \\assert.ok(clicked && blob && (await blob.text()).includes('<style>'));
-        \\assert.equal(new DOMParser().parseFromString(await blob.text(), 'image/svg+xml').querySelectorAll('parsererror').length, 0);
-        \\assert.equal(root.querySelector('#download-status').textContent, 'SVG downloaded.');
-        \\const originalFetch = window.fetch, originalError = console.error;
-        \\window.fetch = async () => new Response(null, { status: 503 }); console.error = () => {};
-        \\try { await app.download(1); } finally { window.fetch = originalFetch; console.error = originalError; }
+        \\const oldClick = HTMLAnchorElement.prototype.click, originalError = console.error;
+        \\let blocked;
+        \\HTMLAnchorElement.prototype.click = function() { blocked = this; throw new Error('blocked'); };
+        \\console.error = () => {};
+        \\try { await app.download(1); } finally { HTMLAnchorElement.prototype.click = oldClick; console.error = originalError; }
+        \\assert.ok(blocked && !blocked.isConnected);
         \\assert.equal(root.querySelector('#download-status').textContent, 'The SVG could not download. Try again.');
         \\assert.ok([...root.querySelectorAll('[data-download]')].every(button => !button.disabled));
         \\window.diagramMeasurements = { wasmBytes: bytes.byteLength, initialMemory, observedPeakMemory: Math.max(initialMemory, fresh.exports.memory.buffer.byteLength), initialHtmlBytes, labelPatchBytes: fresh.exports.getRenderLength(), labelPatchCommands: patch.trim().split('\n').length };

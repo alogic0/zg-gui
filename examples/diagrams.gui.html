@@ -10,7 +10,7 @@
     <section class="diagram-panel" aria-labelledby="flow-heading">
       <div class="diagram-heading">
         <h2 id="flow-heading">A process, connected</h2>
-        <button type="button" data-download="0">Download SVG</button>
+        <button type="button" data-download="0" disabled="$download_busy" aria-busy="$download_busy">Download SVG</button>
       </div>
       <div class="diagram-canvas" :slot="$flow"></div>
       <form novalidate>
@@ -26,7 +26,7 @@
     <section class="diagram-panel" aria-labelledby="sequence-heading">
       <div class="diagram-heading">
         <h2 id="sequence-heading">A conversation, in order</h2>
-        <button type="button" data-download="1">Download SVG</button>
+        <button type="button" data-download="1" disabled="$download_busy" aria-busy="$download_busy">Download SVG</button>
       </div>
       <div class="diagram-canvas" :slot="$sequence"></div>
       <form novalidate>
@@ -41,5 +41,5 @@
     </section>
   </div>
   <p class="diagram-help">Try changing a label, adding a step, or switching the flowchart from <code>TD</code> to <code>LR</code>. The source also provides a text alternative to each drawing.</p>
-  <p id="download-status" role="status" class="diagram-download-status"></p>
+  <p id="download-status" role="status" class="diagram-download-status" :text="$download_status"></p>
 </main>
