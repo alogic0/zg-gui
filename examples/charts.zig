@@ -6,6 +6,8 @@ const template = @import("charts_template").Scoped(.{ .first = 1, .count = 20000
 const P = gui.Projection(template.snapshot_capacity);
 const Action = enum(u32) { apply = 1, reset = 2, reverse = 3, empty = 4 };
 const Input = enum(u32) { values = 1, width = 2 };
+const min_width = 320;
+const max_width = 720;
 const sample = "12, 28, , -8, 45, 24, 62, 38";
 const State = struct {
     draft: [256]u8 = undefined,
@@ -193,10 +195,20 @@ pub export fn setInput(raw: u32, length: u32) u32 {
         .values => s.set(exchange[0..length]),
         .width => {
             const width = std.fmt.parseInt(u32, exchange[0..length], 10) catch return 0;
-            if (width < 320 or width > 720) return 0;
+            if (width < min_width or width > max_width) return 0;
             s.width = width;
         },
     }
+    return publish(s, .patch);
+}
+/// A resize is a measurement. Clamp before narrowing to an unsigned integer
+/// and compare against the last successful projection, including manual edits.
+pub export fn observeWidth(css_pixels: f64) u32 {
+    if (!std.math.isFinite(css_pixels)) return 0;
+    const width: u32 = @intFromFloat(@floor(std.math.clamp(css_pixels, min_width, max_width)));
+    if (width == state.width) return 0;
+    var s = state;
+    s.width = width;
     return publish(s, .patch);
 }
 pub export fn getRenderBuffer() usize {
@@ -257,4 +269,45 @@ test "numerical chart example admits maximum escaped drafts clipped values and n
     @memcpy(exchange[0..3], "100");
     try std.testing.expectEqual(@as(u32, 0), setInput(@backingInt(Input.width), 3));
     try std.testing.expectEqualDeep(saved, state);
+}
+
+test "chart observations clamp before conversion and floor once per projected width" {
+    try std.testing.expect(init() > 0);
+    try std.testing.expectEqual(0, observeWidth(560.9));
+    try std.testing.expectEqual(gui.patch.RenderMode.full, mode);
+    for ([_]f64{ std.math.nan(f64), std.math.inf(f64), -std.math.inf(f64) }) |invalid|
+        try std.testing.expectEqual(0, observeWidth(invalid));
+    try std.testing.expectEqual(560, state.width);
+    try std.testing.expect(observeWidth(-std.math.floatMax(f64)) > 0);
+    try std.testing.expectEqual(320, state.width);
+    try std.testing.expectEqual(0, observeWidth(0));
+    try std.testing.expectEqual(0, observeWidth(320.99));
+    try std.testing.expect(observeWidth(513.875) > 0);
+    try std.testing.expectEqual(513, state.width);
+    try std.testing.expectEqual(0, observeWidth(513));
+    try std.testing.expect(observeWidth(std.math.floatMax(f64)) > 0);
+    try std.testing.expectEqual(720, state.width);
+    try std.testing.expectEqual(0, observeWidth(720.1));
+}
+
+test "chart observations follow manual widths without disturbing drafts or the input exchange" {
+    try std.testing.expect(init() > 0);
+    edit("12, NaN");
+    _ = dispatch(@backingInt(Action.apply), 0);
+    const accepted = state.values;
+    const manual = @backingInt(Input.width);
+    @memcpy(exchange[0..3], "450");
+    try std.testing.expect(setInput(manual, 3) > 0);
+    try std.testing.expectEqual(0, observeWidth(450.75));
+    for ([_][]const u8{ "319", "721", "449.8", "-1", "NaN" }) |bad| {
+        @memcpy(exchange[0..bad.len], bad);
+        try std.testing.expectEqual(0, setInput(manual, @intCast(bad.len)));
+        try std.testing.expectEqual(450, state.width);
+    }
+    try std.testing.expect(observeWidth(560.25) > 0);
+    try std.testing.expectEqual(560, state.width);
+    try std.testing.expectEqualStrings("NaN", exchange[0..3]);
+    try std.testing.expectEqualStrings("12, NaN", state.draft[0..state.draft_len]);
+    try std.testing.expect(state.invalid);
+    try std.testing.expectEqualDeep(accepted, state.values);
 }

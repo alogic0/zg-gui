@@ -49,6 +49,49 @@ test "browser charts: signed geometry gaps clipping identity focus and rejected-
     try file.writeStreamingAll(std.testing.io, screenshot);
 }
 
+test "browser charts: observations follow manual edits and stop on disposal" {
+    var guard = try Harness.getSession(std.testing.allocator, std.testing.io);
+    defer guard.deinit();
+    try guard.goto("/charts.js");
+    try guard.evalCheck(
+        \\const root=document.createElement('div');root.id='app';document.body.append(root);
+        \\const original=window.ResizeObserver;
+        \\let chartObserver;
+        \\window.ResizeObserver=class {
+        \\  constructor(deliver){this.deliver=deliver;}
+        \\  observe(target){if(target.matches('.chart-canvas')){this.target=target;chartObserver=this;}}
+        \\  disconnect(){this.disconnected=true;}
+        \\};
+        \\const changes=new MutationObserver(()=>{});
+        \\try {
+        \\  await import('/charts.js');
+        \\  const app=window.chartExample, svg=root.querySelector('[data-series="line"]');
+        \\  const input=root.querySelector('#chart-data'), path=svg.querySelector('.line-series');
+        \\  const width=()=>svg.viewBox.baseVal.width;
+        \\  const emit=width=>chartObserver.deliver([{target:chartObserver.target,contentRect:{width}}]);
+        \\  assert.equal(chartObserver.target,root.querySelector('.chart-canvas'));
+        \\  input.focus();input.value='12, NaN';input.dispatchEvent(new Event('input',{bubbles:true}));
+        \\  app.dispatch({action:1});input.setSelectionRange(4,7);
+        \\  emit(501.6);assert.equal(width(),501);
+        \\  app.setInput({kind:2,value:'600'});assert.equal(width(),600);
+        \\  emit(501.6);assert.equal(width(),501);
+        \\  changes.observe(root,{subtree:true,attributes:true,childList:true,characterData:true});
+        \\  for(const value of [501.1,501,NaN,Infinity,-Infinity])emit(value);
+        \\  assert.equal(changes.takeRecords().length,0);
+        \\  emit(-5);assert.equal(width(),320);emit(Number.MAX_VALUE);assert.equal(width(),720);
+        \\  assert.equal(svg,root.querySelector('[data-series="line"]'));
+        \\  assert.equal(path,svg.querySelector('.line-series'));
+        \\  assert.equal(document.activeElement,input);assert.equal(input.getAttribute('aria-invalid'),'true');
+        \\  assert.equal(input.value,'12, NaN');assert.deepEqual([input.selectionStart,input.selectionEnd],[4,7]);
+        \\  app.dispose();assert.ok(chartObserver.disconnected);emit(384);
+        \\  assert.equal(width(),720);assert.equal(app.wasm.observeWidth(720),0);
+        \\} finally {
+        \\  changes.disconnect();window.chartExample?.dispose();window.ResizeObserver=original;root.remove();
+        \\}
+        \\return true;
+    );
+}
+
 test "browser charts: responsive axes keyboard theme and bounded update measurements" {
     var guard = try Harness.getSession(std.testing.allocator, std.testing.io);
     defer guard.deinit();
