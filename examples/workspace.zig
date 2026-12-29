@@ -3,6 +3,9 @@ const std = @import("std");
 const gui = @import("zg_gui");
 const template = @import("workspace_template");
 const inspector = @import("inspector.zig");
+test {
+    _ = @import("inspector_view.zig");
+}
 const P = gui.Projection(template.snapshot_capacity);
 const max_tasks = 24;
 const max_activity = 5;

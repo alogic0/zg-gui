@@ -373,6 +373,10 @@ pub fn build(b: *std.Build) void {
         .source = b.path("examples/workspace.gui.html"),
         .components = &.{.{ .name = "metric", .source = b.path("examples/workspace-metric.gui.html") }},
     });
+    const inspector_source = generateTemplate(b, .{
+        .compiler = template_compiler,
+        .source = b.path("examples/inspector.gui.html"),
+    });
     const workspace = b.addExecutable(.{
         .name = "workspace",
         .root_module = b.createModule(.{
@@ -384,6 +388,12 @@ pub fn build(b: *std.Build) void {
                 .{ .name = "zg_gui", .module = wasm_gui },
                 .{ .name = "workspace_template", .module = b.createModule(.{
                     .root_source_file = workspace_source,
+                    .target = wasm_target,
+                    .optimize = .safe,
+                    .imports = &.{.{ .name = "zg_gui", .module = wasm_gui }},
+                }) },
+                .{ .name = "inspector_template", .module = b.createModule(.{
+                    .root_source_file = inspector_source,
                     .target = wasm_target,
                     .optimize = .safe,
                     .imports = &.{.{ .name = "zg_gui", .module = wasm_gui }},
@@ -402,6 +412,8 @@ pub fn build(b: *std.Build) void {
     b.installFile("examples/panels.gui.html", "web/source/panels.gui.html");
     b.installFile("examples/workspace.zig", "web/source/workspace.zig");
     b.installFile("examples/inspector.zig", "web/source/inspector.zig");
+    b.installFile("examples/inspector_view.zig", "web/source/inspector_view.zig");
+    b.installFile("examples/inspector.gui.html", "web/source/inspector.gui.html");
     b.installFile("examples/workspace.gui.html", "web/source/workspace.gui.html");
     b.installFile("examples/workspace-metric.gui.html", "web/source/workspace-metric.gui.html");
     const workspace_tests = b.addTest(.{
@@ -413,6 +425,12 @@ pub fn build(b: *std.Build) void {
                 .{ .name = "zg_gui", .module = test_gui },
                 .{ .name = "workspace_template", .module = b.createModule(.{
                     .root_source_file = workspace_source,
+                    .target = b.graph.host,
+                    .optimize = .debug,
+                    .imports = &.{.{ .name = "zg_gui", .module = test_gui }},
+                }) },
+                .{ .name = "inspector_template", .module = b.createModule(.{
+                    .root_source_file = inspector_source,
                     .target = b.graph.host,
                     .optimize = .debug,
                     .imports = &.{.{ .name = "zg_gui", .module = test_gui }},

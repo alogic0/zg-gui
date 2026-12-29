@@ -1,0 +1,33 @@
+<section id="dom-inspector" aria-labelledby="inspector-title" :visible="$panel.open">
+  <div class="inspector-bar">
+    <h2 id="inspector-title" tabindex="-1">DOM inspector</h2>
+    <span class="inspector-state" data-inspector-state="true" :text="$panel.state"></span>
+    <span data-inspector-summary="true" role="status" :text="$panel.summary"></span>
+    <button type="button" data-inspector-pause="true" data-inspect="pause" aria-pressed="$panel.paused" :text="$panel.pause"></button>
+    <button type="button" data-inspector-close="true" data-inspect="close" aria-label="Close DOM inspector" title="Close (Esc)">×</button>
+  </div>
+  <div class="inspector-body">
+    <div class="inspector-tip">
+      <p data-inspector-hint="true" :text="$panel.hint"></p>
+      <div class="inspector-actions" role="group" aria-label="Try a workspace action" :visible="$panel.shortcuts">
+        <button type="button" data-inspector-next="true" data-inspect="next" disabled="$next_disabled">Next task</button>
+        <button type="button" data-inspector-move="true" data-inspect="move" disabled="$move_disabled" :text="$panel.move"></button>
+        <button type="button" data-inspector-edit="true" data-inspect="edit" disabled="$edit_disabled">Edit task name</button>
+      </div>
+      <div class="inspector-actions" data-guide-controls="true" role="group" aria-label="How it works" :visible="$panel.steps">
+        <button type="button" data-step="edit" data-inspect="guide_edit" aria-current="$edit_current">1. Edit</button>
+        <button type="button" data-step="move" data-inspect="guide_move" aria-current="$move_current">2. Move</button>
+        <button type="button" data-step="filter" data-inspect="guide_filter" data-inspector-filter="true" aria-current="$filter_current" :text="$panel.filter"></button>
+      </div>
+    </div>
+    <ol data-inspector-commands="true" aria-label="$panel.heading" :loop="$entries" :key="position" :limit="24">
+      <li>
+        <button type="button" data-target="$item.entry.node" data-op="$item.entry.op" data-position="$item.position" disabled="$item.disabled" aria-pressed="$item.pressed">
+          <strong :text="$item.entry.label"></strong>
+          <code :text="$item.entry.description"></code>
+          <small>Node <span :text="$item.entry.node"></span></small>
+        </button>
+      </li>
+    </ol>
+  </div>
+</section>
