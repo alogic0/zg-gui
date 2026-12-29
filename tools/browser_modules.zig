@@ -24,9 +24,9 @@ const examples = [_]Module{
     .{ .name = "demo-theme.js", .why_browser = "Read the theme preference before paint." },
     .{ .name = "demo.js", .why_browser = "Load the demo and bind browser controls." },
     .{ .name = "diagrams.js", .why_browser = "Mount the optional diagram example." },
-    .{ .name = "workspace-inspector.js", .why_browser = "Locate and highlight DOM targets from the Zig command summary." },
+    .{ .name = "workspace-inspector.js", .why_browser = "Highlight DOM targets and guide visitors through live controls." },
     .{ .name = "workspace-session.js", .why_browser = "Mount the workspace and attach browser session hooks." },
-    .{ .name = "workspace.js", .why_browser = "Start the workspace from its host document." },
+    .{ .name = "workspace.js", .why_browser = "Mount the workspace and handle browser drafts, focus, disclosure and drag events." },
 };
 
 // Report each installed response independently. Examples use different

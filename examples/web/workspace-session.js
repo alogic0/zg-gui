@@ -12,6 +12,7 @@ export async function loadWorkspace({ root, url, createPatchListener }) {
   let message = 'Saved in this tab · survives page changes and reloads';
   let invalid = false;
   let disposed = false;
+  let patching = false;
   const paint = () => {
     if (!disposed) {
       const status = root.querySelector('[data-save-status]');
@@ -53,13 +54,20 @@ export async function loadWorkspace({ root, url, createPatchListener }) {
     // Hidden task changes can commit without emitting any DOM commands.
     if (method !== 'dispatch' || args[0] !== 8) invalid = false;
     save();
+    // Moving a focused row can fire change, blur and focusin synchronously.
+    // Those events belong to this render and must not start another one.
+    patching = true;
     return length;
   };
+  const inspect = createPatchListener?.(wasm);
   const app = mount({
     root, wasm: { ...wasm, dispatch: mutate('dispatch'), setInput: mutate('setInput') },
-    onPatch: createPatchListener?.(wasm),
+    onPatch(node) {
+      patching = false;
+      inspect?.(node);
+    },
   });
   save();
   paint();
-  return Object.freeze({ ...app, dispose() { disposed = true; app.dispose(); } });
+  return Object.freeze({ ...app, isPatching: () => patching, dispose() { disposed = true; app.dispose(); } });
 }

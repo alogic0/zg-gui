@@ -3,7 +3,7 @@ const std = @import("std");
 const gui = @import("zg_gui");
 const template = @import("workspace_template");
 const inspector = @import("inspector.zig");
-const P = gui.Projection(template.snapshot_capacity + 1);
+const P = gui.Projection(template.snapshot_capacity);
 const max_tasks = 24;
 const max_activity = 5;
 
@@ -54,22 +54,37 @@ const State = struct {
     sort: enum { manual, priority, title } = .manual,
     query: Text(192) = .{},
     font_size: u8 = 100,
-    focus_revision: u32 = 0,
     activity: [max_activity]Activity = @splat(.{}),
     activity_len: usize = 0,
     next_activity: u32 = 1,
     notice: []const u8 = "Sample workspace.",
 };
 const Action = enum(u32) { select = 1, complete, filter, add, remove, up, down, reset = 9, clear, font_decrease, font_increase };
-const Input = enum(u32) { search = 1, title, notes, status, priority, sort, owner };
+const Input = enum(u32) { search = 1, sort = 6, reorder = 8 };
+// Each row control carries its task identity. A delayed change must never
+// write through the selection, which may already belong to another task.
+const Field = enum(u32) {
+    title = 1,
+    notes,
+    status,
+    priority,
+    owner,
+
+    const stride = 8;
+    fn kind(self: Field, id: u32) u32 {
+        return id * stride + @backingInt(self);
+    }
+};
 const owners = [_][]const u8{ "Alex Kim", "Jules Lee", "Morgan Reed" };
 const initials = [_][]const u8{ "AK", "JL", "MR" };
 
 var state = State{};
 var snapshot = P.Snapshot{};
 var exchange: [2048]u8 = undefined;
-var scratch: [131072]u8 = undefined;
-var output: [131072]u8 = undefined;
+// Full renders write directly into output. Patch renders only need scratch
+// for one inserted row, including escaped title and notes, at a time.
+var scratch: [16 * 1024]u8 = undefined;
+var output: [352 * 1024]u8 = undefined;
 var output_len: usize = 0;
 var mode: gui.patch.RenderMode = .full;
 var inspection: [1024]u8 = undefined;
@@ -127,20 +142,51 @@ fn matches(s: *const State, task: *const Task) bool {
     if (s.filter != 0 and @backingInt(task.status) + 1 != s.filter) return false;
     return s.query.len == 0 or std.ascii.findIgnoreCase(task.title.slice(), s.query.slice()) != null or std.ascii.findIgnoreCase(task.code.slice(), s.query.slice()) != null;
 }
-fn statusLabel(status: Status) []const u8 {
-    return switch (status) {
-        .planned => "To do",
-        .active => "In progress",
-        .done => "Done",
-    };
+fn visibleIndex(s: *const State, id: u32) ?usize {
+    const i = indexOf(s, id) orelse return null;
+    return if (matches(s, &s.tasks[i])) i else null;
 }
-fn priorityLabel(priority: Priority) []const u8 {
-    return switch (priority) {
-        .high => "High",
-        .medium => "Medium",
-        .low => "Low",
-    };
+
+// Shift visible tasks into the slots already occupied by visible tasks.
+// A filter must not silently move any of the hidden rows.
+fn move(s: *State, input: struct { from: usize, to: usize }) void {
+    if (s.sort != .manual or input.from == input.to) return;
+    const moved = s.tasks[input.from];
+    var slot = input.from;
+    var i = slot;
+    while (i != input.to) {
+        i = if (input.to < i) i - 1 else i + 1;
+        if (!matches(s, &s.tasks[i])) continue;
+        s.tasks[slot] = s.tasks[i];
+        slot = i;
+    }
+    s.tasks[slot] = moved;
+    s.selected = moved.id;
+    s.notice = "Task moved.";
 }
+
+fn moveByOne(s: *State, input: struct { from: usize, up: bool }) void {
+    var i = input.from;
+    while (if (input.up) i > 0 else i + 1 < s.len) {
+        i = if (input.up) i - 1 else i + 1;
+        if (matches(s, &s.tasks[i])) return move(s, .{ .from = input.from, .to = i });
+    }
+}
+
+fn parseId(text: []const u8) ?u32 {
+    if (text.len == 0 or text.len > 4 or text[0] == '0') return null;
+    for (text) |byte| if (!std.ascii.isDigit(byte)) return null;
+    return std.fmt.parseUnsigned(u32, text, 10) catch null;
+}
+
+fn reorder(s: *State, value: []const u8) void {
+    const source, const target = std.mem.cutScalar(u8, value, ':') orelse return;
+    move(s, .{
+        .from = visibleIndex(s, parseId(source) orelse return) orelse return,
+        .to = visibleIndex(s, parseId(target) orelse return) orelse return,
+    });
+}
+
 const Metric = struct {
     label: []const u8,
     value: []const u8,
@@ -156,26 +202,31 @@ const Row = struct {
     id: u32,
     code: []const u8,
     title: []const u8,
+    notes: []const u8,
     status: []const u8,
-    status_label: []const u8,
     priority: []const u8,
-    priority_label: []const u8,
     owner: []const u8,
+    owner_value: []const u8,
     initials: []const u8,
+    title_kind: u32,
+    notes_kind: u32,
+    status_kind: u32,
+    priority_kind: u32,
+    owner_kind: u32,
     selected: bool,
     done: bool,
     toggle_label: []const u8,
+    draggable: bool,
+    move_disabled: bool,
+    move_hint: []const u8,
+    up_disabled: bool,
+    down_disabled: bool,
 };
 const ActivityView = struct { id: u32, label: []const u8, detail: []const u8, time: []const u8 };
 
-fn render(input: struct { candidate: State, mode: gui.patch.RenderMode }) u32 {
-    const s = &input.candidate;
-    var rows: [max_tasks]Row = undefined;
-    var indices: [max_tasks]usize = undefined;
+fn displayOrder(s: *const State, indices: *[max_tasks]usize) []const usize {
     var count: usize = 0;
-    var counts = [_]usize{ 0, 0, 0 };
     for (s.tasks[0..s.len], 0..) |*task, i| {
-        counts[@backingInt(task.status)] += 1;
         if (matches(s, task)) {
             indices[count] = i;
             count += 1;
@@ -192,28 +243,60 @@ fn render(input: struct { candidate: State, mode: gui.patch.RenderMode }) u32 {
             std.mem.swap(usize, &indices[j - 1], &indices[j]);
         }
     };
-    for (indices[0..count], 0..) |index, i| {
+    return indices[0..count];
+}
+
+fn neighbor(s: *const State, index: usize) ?u32 {
+    var buffer: [max_tasks]usize = undefined;
+    const rows = displayOrder(s, &buffer);
+    if (rows.len < 2) return null;
+    const i = std.mem.indexOfScalar(usize, rows, index) orelse return null;
+    return s.tasks[rows[if (i + 1 < rows.len) i + 1 else i - 1]].id;
+}
+
+fn render(input: struct { candidate: State, mode: gui.patch.RenderMode }) u32 {
+    const s = &input.candidate;
+    var rows: [max_tasks]Row = undefined;
+    var buffer: [max_tasks]usize = undefined;
+    const indices = displayOrder(s, &buffer);
+    const count = indices.len;
+    var counts = [_]usize{ 0, 0, 0 };
+    for (s.tasks[0..s.len]) |*task| counts[@backingInt(task.status)] += 1;
+    const can_move = s.sort == .manual and count > 1;
+    const selected = if (visibleIndex(s, s.selected) != null or count == 0) s.selected else s.tasks[indices[0]].id;
+    for (indices, 0..) |index, i| {
         const task = &s.tasks[index];
         rows[i] = .{
             .id = task.id,
             .code = task.code.slice(),
             .title = task.title.slice(),
+            .notes = task.notes.slice(),
             .status = @tagName(task.status),
-            .status_label = statusLabel(task.status),
             .priority = @tagName(task.priority),
-            .priority_label = priorityLabel(task.priority),
             .owner = owners[task.owner],
+            .owner_value = switch (task.owner) {
+                0 => "0",
+                1 => "1",
+                else => "2",
+            },
             .initials = initials[task.owner],
-            .selected = task.id == s.selected,
+            .title_kind = Field.title.kind(task.id),
+            .notes_kind = Field.notes.kind(task.id),
+            .status_kind = Field.status.kind(task.id),
+            .priority_kind = Field.priority.kind(task.id),
+            .owner_kind = Field.owner.kind(task.id),
+            .selected = task.id == selected,
             .done = task.status == .done,
             .toggle_label = if (task.status == .done) "Reopen task" else "Complete task",
+            .draggable = can_move,
+            .move_disabled = !can_move,
+            .move_hint = if (s.sort != .manual) "Choose Manual order to move tasks" else if (count < 2) "Show at least two tasks to reorder" else "Drag or use the up and down arrow keys to move this task",
+            .up_disabled = !can_move or i == 0,
+            .down_disabled = !can_move or i + 1 == count,
         };
     }
     var activity: [max_activity]ActivityView = undefined;
     for (s.activity[0..s.activity_len], 0..) |*item, i| activity[i] = .{ .id = item.id, .label = item.label, .detail = item.detail.slice(), .time = item.time };
-    const selected_index = indexOf(s, s.selected);
-    const empty_task = Task{};
-    const selected = if (selected_index) |i| &s.tasks[i] else &empty_task;
     const percent = if (s.len == 0) 0 else (counts[2] * 100 + s.len / 2) / s.len;
     var font_size_label: [4]u8 = undefined;
     var progress_value: [32]u8 = undefined;
@@ -228,7 +311,7 @@ fn render(input: struct { candidate: State, mode: gui.patch.RenderMode }) u32 {
     const done_height: u32 = @intCast(counts[2] * 24 / peak);
     const progress: @FieldType(Metric, "progress") = .{ .@"--progress" = gui.template.StyleValue{ .value = @intCast(percent), .unit = .percent } };
     var next = P.Snapshot{};
-    var html = gui.html.Writer{ .buffer = &scratch };
+    var html = gui.html.Writer{ .buffer = if (input.mode == .full) &output else &scratch };
     var stream = gui.html.Writer{ .buffer = &output };
     var patches = gui.patch.Writer{ .output = &stream };
     var p = P{ .html = &html, .next = &next, .previous = if (input.mode == .patch) &snapshot else null, .patches = if (input.mode == .patch) &patches else null, .writing = input.mode == .full };
@@ -241,8 +324,8 @@ fn render(input: struct { candidate: State, mode: gui.patch.RenderMode }) u32 {
         .query = s.query.slice(),
         .sort = @tagName(s.sort),
         .add_disabled = s.len >= max_tasks or s.next_id >= 10000,
-        .up_disabled = selected_index == null or selected_index.? == 0,
-        .down_disabled = selected_index == null or selected_index.? + 1 >= s.len,
+        .select_action = @backingInt(Action.select),
+        .drop_kind = @backingInt(Input.reorder),
         .all_active = s.filter == 0,
         .planned_active = s.filter == 1,
         .progress_active = s.filter == 2,
@@ -263,33 +346,18 @@ fn render(input: struct { candidate: State, mode: gui.patch.RenderMode }) u32 {
             .chart = .{ .planned_y = 24 - planned_height, .planned_height = planned_height, .active_y = 24 - active_height, .active_height = active_height, .done_y = 24 - done_height, .done_height = done_height },
         },
         .metric_planned = Metric{ .label = "To do", .value = std.fmt.bufPrint(&planned_value, "{d}", .{counts[0]}) catch unreachable, .note = "Ready when you are", .icon = "workspace-icons.svg#arrow", .progress = progress },
-        .has_selection = selected_index != null,
-        .no_selection = selected_index == null,
-        .selected_code = selected.code.slice(),
-        .selected_title = selected.title.slice(),
-        .selected_notes = selected.notes.slice(),
-        .selected_status = @tagName(selected.status),
-        .selected_priority = @tagName(selected.priority),
-        .selected_owner_value = @as([]const u8, switch (selected.owner) {
-            0 => "0",
-            1 => "1",
-            else => "2",
-        }),
         .activity = activity[0..s.activity_len],
-        .actions = .{ .select = Action.select, .complete = Action.complete, .filter = Action.filter, .add = Action.add, .remove = Action.remove, .up = Action.up, .down = Action.down, .reset = Action.reset, .clear = Action.clear, .font_decrease = Action.font_decrease, .font_increase = Action.font_increase },
-        .inputs = .{ .search = Input.search, .title = Input.title, .notes = Input.notes, .status = Input.status, .priority = Input.priority, .sort = Input.sort, .owner = Input.owner },
+        .actions = .{ .complete = Action.complete, .filter = Action.filter, .add = Action.add, .remove = Action.remove, .up = Action.up, .down = Action.down, .reset = Action.reset, .clear = Action.clear, .font_decrease = Action.font_decrease, .font_increase = Action.font_increase },
+        .inputs = .{ .search = Input.search, .sort = Input.sort },
     });
-    p.focus(.{ .owner = template.nodes.detail_title, .target = if (selected_index != null) template.nodes.detail_title else template.nodes.add_task, .revision = s.focus_revision });
     if (html.failed or stream.failed) {
         output_len = 0;
         mode = .patch;
         return 0;
     }
-    if (input.mode == .full) {
-        @memcpy(output[0..html.len], html.slice());
-        output_len = html.len;
-    } else output_len = stream.len;
+    output_len = if (input.mode == .full) html.len else stream.len;
     state = input.candidate;
+    state.selected = selected;
     snapshot = next;
     mode = input.mode;
     return @intCast(output_len);
@@ -307,17 +375,16 @@ pub export fn resync() u32 {
 pub export fn dispatch(action_id: u32, value: i32) u32 {
     var next = state;
     const action = std.enums.fromInt(Action, action_id) orelse return render(.{ .candidate = next, .mode = .patch });
+    const row = if (value > 0) visibleIndex(&next, @intCast(value)) else null;
     switch (action) {
-        .select => if (value > 0 and indexOf(&next, @intCast(value)) != null) {
+        .select => if (row != null) {
             next.selected = @intCast(value);
-            next.focus_revision +|= 1;
         },
-        .complete => if (value > 0) {
-            if (indexOf(&next, @intCast(value))) |i| {
-                next.tasks[i].status = if (next.tasks[i].status == .done) .planned else .done;
-                log(&next, .{ .task = &next.tasks[i], .label = if (next.tasks[i].status == .done) "Completed a task" else "Reopened a task" });
-                next.notice = "Task updated.";
-            }
+        .complete => if (row) |i| {
+            next.selected = if (next.filter == 0) next.tasks[i].id else neighbor(&next, i) orelse next.tasks[i].id;
+            next.tasks[i].status = if (next.tasks[i].status == .done) .planned else .done;
+            log(&next, .{ .task = &next.tasks[i], .label = if (next.tasks[i].status == .done) "Completed a task" else "Reopened a task" });
+            next.notice = "Task updated.";
         },
         .filter => if (value >= 0 and value <= 3) {
             next.filter = @intCast(value);
@@ -326,31 +393,23 @@ pub export fn dispatch(action_id: u32, value: i32) u32 {
             var code: [16]u8 = undefined;
             next.tasks[next.len] = .{ .id = next.next_id, .code = Text(16).from(std.fmt.bufPrint(&code, "FW-{d}", .{100 + next.next_id}) catch unreachable), .title = Text(192).from("Untitled task") };
             next.selected = next.next_id;
-            next.focus_revision +|= 1;
             next.next_id += 1;
             next.len += 1;
             next.filter = 0;
             next.query = .{};
             next.sort = .manual;
             log(&next, .{ .task = &next.tasks[next.len - 1], .label = "Created a task" });
-            next.notice = if (next.len == max_tasks) "All 24 task slots are in use. Delete a task to add another." else "Task added. Edit its details in the task panel.";
+            next.notice = if (next.len == max_tasks) "All 24 task slots are in use. Delete a task to add another." else "Task added. Enter a name in the new row.";
         },
-        .remove => if (indexOf(&next, next.selected)) |i| {
+        .remove => if (row) |i| {
             log(&next, .{ .task = &next.tasks[i], .label = "Removed a task" });
+            if (next.selected == value) next.selected = neighbor(&next, i) orelse 0;
             for (i..next.len - 1) |j| next.tasks[j] = next.tasks[j + 1];
             next.len -= 1;
-            next.selected = if (next.len == 0) 0 else next.tasks[@min(i, next.len - 1)].id;
-            next.focus_revision +|= 1;
+            if (next.selected == 0 and next.len > 0) next.selected = next.tasks[0].id;
             next.notice = "Task removed. Reset the demo to restore the sample.";
         },
-        .up, .down => if (indexOf(&next, next.selected)) |i| {
-            const other = if (action == .up) i -| 1 else @min(i + 1, next.len - 1);
-            if (other != i) {
-                std.mem.swap(Task, &next.tasks[i], &next.tasks[other]);
-                next.sort = .manual;
-                next.notice = "Task moved. You’re back in manual order.";
-            }
-        },
+        .up, .down => if (row) |i| moveByOne(&next, .{ .from = i, .up = action == .up }),
         .font_decrease => next.font_size = @max(80, next.font_size - 10),
         .font_increase => next.font_size = @min(140, next.font_size + 10),
         .reset => {
@@ -366,39 +425,71 @@ pub export fn dispatch(action_id: u32, value: i32) u32 {
     }
     return render(.{ .candidate = next, .mode = .patch });
 }
+// Browser maxlength counts UTF-16 code units. Preserve the older byte-bounded
+// session format while enforcing the control limits on every new edit.
+fn fitsControl(value: []const u8, comptime limit: usize) bool {
+    const units = std.unicode.calcUtf16LeLen(value) catch return false;
+    return units <= limit;
+}
+
+fn validTitle(value: []const u8) bool {
+    if (!fitsControl(value, 48)) return false;
+    // Match the name input's required, non-whitespace pattern.
+    var points = std.unicode.Utf8View.initUnchecked(value).iterator();
+    var has_text = false;
+    while (points.nextCodepoint()) |point| switch (point) {
+        '\n', '\r', 0x2028, 0x2029 => return false,
+        '\t', 0xb, 0xc, ' ', 0xa0, 0x1680, 0x2000...0x200a, 0x202f, 0x205f, 0x3000, 0xfeff => {},
+        else => has_text = true,
+    };
+    return has_text;
+}
+
+fn edit(s: *State, input: struct { kind: u32, value: []const u8 }) void {
+    const field = std.enums.fromInt(Field, input.kind % Field.stride) orelse return;
+    const index = visibleIndex(s, input.kind / Field.stride) orelse return;
+    const task = &s.tasks[index];
+    const value = input.value;
+    const may_hide = (field == .status and s.filter != 0) or (field == .title and s.query.len != 0);
+    const fallback = if (may_hide) neighbor(s, index) else null;
+    switch (field) {
+        .title => {
+            if (!validTitle(value)) {
+                s.notice = "Enter a task name of up to 48 characters. The previous name was kept.";
+                return;
+            }
+            if (!task.title.set(value)) return;
+        },
+        .notes => if (!fitsControl(value, 256) or !task.notes.set(value)) return,
+        .status => task.status = std.meta.stringToEnum(Status, value) orelse return,
+        .priority => task.priority = std.meta.stringToEnum(Priority, value) orelse return,
+        .owner => {
+            if (value.len != 1 or !std.ascii.isDigit(value[0]) or value[0] - '0' >= owners.len) return;
+            task.owner = value[0] - '0';
+        },
+    }
+    s.selected = if (matches(s, task)) task.id else fallback orelse task.id;
+    log(s, .{ .task = task, .label = "Updated task details" });
+    s.notice = "Task updated.";
+}
+
 pub export fn setInput(kind_id: u32, length: u32) u32 {
     var next = state;
-    const kind = std.enums.fromInt(Input, kind_id) orelse return render(.{ .candidate = next, .mode = .patch });
-    if (length > exchange.len or !std.unicode.utf8ValidateSlice(exchange[0..@min(length, exchange.len)])) return render(.{ .candidate = next, .mode = .patch });
+    if (length > exchange.len) return render(.{ .candidate = next, .mode = .patch });
     const value = exchange[0..length];
-    switch (kind) {
-        .search => {
-            _ = next.query.set(value);
-        },
-        .sort => {
-            if (std.meta.stringToEnum(@TypeOf(next.sort), value)) |v| next.sort = v;
-        },
-        else => if (indexOf(&next, next.selected)) |i| {
-            const task = &next.tasks[i];
-            switch (kind) {
-                .title => {
-                    if (!task.title.set(value)) return render(.{ .candidate = state, .mode = .patch });
-                },
-                .notes => {
-                    if (!task.notes.set(value)) return render(.{ .candidate = state, .mode = .patch });
-                },
-                .status => task.status = std.meta.stringToEnum(Status, value) orelse return render(.{ .candidate = state, .mode = .patch }),
-                .priority => task.priority = std.meta.stringToEnum(Priority, value) orelse return render(.{ .candidate = state, .mode = .patch }),
-                .owner => {
-                    const owner = std.fmt.parseInt(u8, value, 10) catch return render(.{ .candidate = state, .mode = .patch });
-                    if (owner >= owners.len) return render(.{ .candidate = state, .mode = .patch });
-                    task.owner = owner;
-                },
-                else => unreachable,
-            }
-            log(&next, .{ .task = task, .label = "Updated task details" });
-            next.notice = "Task updated.";
-        },
+    if (!std.unicode.utf8ValidateSlice(value) or std.mem.indexOfScalar(u8, value, 0) != null) return render(.{ .candidate = next, .mode = .patch });
+    if (std.enums.fromInt(Input, kind_id)) |kind| {
+        switch (kind) {
+            .search => if (fitsControl(value, 48)) {
+                _ = next.query.set(value);
+            },
+            .sort => {
+                if (std.meta.stringToEnum(@TypeOf(next.sort), value)) |v| next.sort = v;
+            },
+            .reorder => reorder(&next, value),
+        }
+    } else {
+        edit(&next, .{ .kind = kind_id, .value = value });
     }
     return render(.{ .candidate = next, .mode = .patch });
 }
@@ -537,9 +628,9 @@ pub export fn restoreSession(length: u32) u32 {
     return 1;
 }
 
-fn inputForTest(kind: Input, value: []const u8) void {
+fn inputForTest(kind: u32, value: []const u8) void {
     @memcpy(exchange[0..value.len], value);
-    _ = setInput(@backingInt(kind), @intCast(value.len));
+    _ = setInput(kind, @intCast(value.len));
 }
 test "workspace inspection reports mounts and retained edits without touching output" {
     _ = init();
@@ -549,7 +640,7 @@ test "workspace inspection reports mounts and retained edits without touching ou
     try std.testing.expect(std.mem.endsWith(u8, mounted_summary, ",\"count\":0,\"commands\":[]}"));
 
     const title = "Private draft 🧭";
-    inputForTest(.title, title);
+    inputForTest(Field.title.kind(3), title);
     const original = try std.testing.allocator.dupe(u8, output[0..output_len]);
     defer std.testing.allocator.free(original);
     const report = inspection[0..inspectRender()];
@@ -559,23 +650,136 @@ test "workspace inspection reports mounts and retained edits without touching ou
     try std.testing.expectEqualStrings(original, output[0..output_len]);
     try std.testing.expectEqualStrings(title, state.tasks[2].title.slice());
 
-    _ = dispatch(@backingInt(Action.up), 0);
+    _ = dispatch(@backingInt(Action.up), 3);
     try std.testing.expect(std.mem.indexOf(u8, inspection[0..inspectRender()], "\"op\":\"M\"") != null);
 }
 test "workspace edits and reorders emit leaf and move patches" {
     try std.testing.expect(init() > 0);
-    inputForTest(.title, "Reusable controls <&>");
+    inputForTest(Field.title.kind(3), "Reusable controls <&>");
     try std.testing.expectEqualStrings("Reusable controls <&>", state.tasks[2].title.slice());
     try std.testing.expect(std.mem.indexOf(u8, output[0..output_len], "H\t") == null);
-    _ = dispatch(@backingInt(Action.up), 0);
+    _ = dispatch(@backingInt(Action.up), 3);
     try std.testing.expectEqual(@as(u32, 3), state.tasks[1].id);
     try std.testing.expect(std.mem.indexOf(u8, output[0..output_len], "M\t") != null);
     try std.testing.expect(std.mem.indexOf(u8, output[0..output_len], "H\t") == null);
     try std.testing.expect(resync() > 0);
 }
+
+test "edits and row actions target their own task even after selection changes" {
+    _ = init();
+    _ = dispatch(@backingInt(Action.select), 5);
+    try std.testing.expect(std.mem.indexOf(u8, output[0..output_len], "F\t") == null);
+    inputForTest(Field.title.kind(2), "New name");
+    inputForTest(Field.notes.kind(2), "First line\nSecond line");
+    inputForTest(Field.status.kind(2), "active");
+    inputForTest(Field.priority.kind(2), "low");
+    inputForTest(Field.owner.kind(2), "2");
+    try std.testing.expectEqualStrings("New name", state.tasks[1].title.slice());
+    try std.testing.expectEqualStrings("First line\nSecond line", state.tasks[1].notes.slice());
+    try std.testing.expectEqual(Status.active, state.tasks[1].status);
+    try std.testing.expectEqual(Priority.low, state.tasks[1].priority);
+    try std.testing.expectEqual(@as(u8, 2), state.tasks[1].owner);
+    try std.testing.expectEqual(@as(u32, 2), state.selected);
+    try std.testing.expectEqualStrings("Write the product story", state.tasks[4].title.slice());
+    try std.testing.expectEqual(@as(u32, 2), state.activity[0].task);
+    _ = dispatch(@backingInt(Action.complete), 5);
+    try std.testing.expectEqual(Status.done, state.tasks[4].status);
+    try std.testing.expectEqual(@as(u32, 5), state.selected);
+    _ = dispatch(@backingInt(Action.remove), 2);
+    try std.testing.expect(indexOf(&state, 2) == null);
+    try std.testing.expectEqual(@as(u32, 5), state.selected);
+    inputForTest(Field.title.kind(2), "Stale edit");
+    try std.testing.expectEqual(@as(usize, 0), output_len);
+    try std.testing.expectEqualStrings("Build the component library", state.tasks[1].title.slice());
+    for ([_]Action{ .select, .up, .down, .remove, .complete }) |action| {
+        for ([_]i32{ -1, 0, 2, 9999 }) |id| try std.testing.expectEqual(@as(u32, 0), dispatch(@backingInt(action), id));
+    }
+}
+
+test "removing a visible task keeps selection adjacent in sorted and filtered order" {
+    _ = init();
+    _ = dispatch(@backingInt(Action.filter), 2);
+    inputForTest(@backingInt(Input.sort), "title");
+    // The visible order is 3, 7, 4. Deleting the middle task selects its
+    // visible successor. Completing that last task selects its predecessor.
+    _ = dispatch(@backingInt(Action.select), 7);
+    _ = dispatch(@backingInt(Action.remove), 7);
+    try std.testing.expectEqual(@as(u32, 4), state.selected);
+    _ = dispatch(@backingInt(Action.complete), 4);
+    try std.testing.expectEqual(@as(u32, 3), state.selected);
+    _ = dispatch(@backingInt(Action.remove), 3);
+    try std.testing.expect(indexOf(&state, state.selected) != null);
+    try std.testing.expect(saveSession() > 0);
+
+    _ = init();
+    _ = dispatch(@backingInt(Action.filter), 2);
+    inputForTest(Field.status.kind(4), "done");
+    try std.testing.expectEqual(@as(u32, 7), state.selected);
+}
+
+test "field validation follows browser lengths and rejects malformed controls" {
+    _ = init();
+    const name = "🧭" ++ @as([46]u8, @splat('x'));
+    const notes = "界" ++ @as([255]u8, @splat('x'));
+    inputForTest(Field.title.kind(3), name);
+    inputForTest(Field.notes.kind(3), notes);
+    const previous_activity = state.next_activity;
+    for ([_][]const u8{ name ++ "x", "", " \t", "\u{a0}\u{2009}", "a\nb", "a\x00b", "a\xf0" }) |value| {
+        inputForTest(Field.title.kind(3), value);
+        try std.testing.expectEqualStrings(name, state.tasks[2].title.slice());
+    }
+    inputForTest(Field.notes.kind(3), notes ++ "x");
+    try std.testing.expectEqualStrings(notes, state.tasks[2].notes.slice());
+    const malformed = [_]struct { kind: u32, value: []const u8 }{
+        .{ .kind = Field.status.kind(3), .value = "Active" },
+        .{ .kind = Field.priority.kind(3), .value = "critical" },
+        .{ .kind = Field.owner.kind(3), .value = "01" },
+        .{ .kind = Field.owner.kind(3), .value = "3" },
+        .{ .kind = Field.owner.kind(3), .value = "-1" },
+        .{ .kind = Field.stride * 3 + 7, .value = "Invalid field" },
+        .{ .kind = std.math.maxInt(u32), .value = "Invalid id" },
+        .{ .kind = @backingInt(Input.search), .value = name ++ "x" },
+    };
+    for (malformed) |invalid| {
+        inputForTest(invalid.kind, invalid.value);
+        try std.testing.expectEqual(@as(usize, 0), output_len);
+    }
+    try std.testing.expectEqual(previous_activity, state.next_activity);
+    try std.testing.expectEqualStrings(name, state.activity[0].detail.slice());
+}
+
+test "drag and keyboard moves preserve filtered slots and reject impossible moves" {
+    _ = init();
+    _ = dispatch(@backingInt(Action.filter), 2);
+    // Active tasks occupy slots 3, 4 and 7.
+    const drop = @backingInt(Input.reorder);
+    inputForTest(drop, "3:7");
+    try std.testing.expect(std.mem.indexOf(u8, output[0..output_len], "M\t") != null);
+    try std.testing.expect(std.mem.indexOf(u8, output[0..output_len], "J\t") == null);
+    try std.testing.expect(std.mem.indexOf(u8, output[0..output_len], "D\t") == null);
+    for ([_]u32{ 1, 2, 4, 7, 5, 6, 3, 8 }, 0..) |id, i| try std.testing.expectEqual(id, state.tasks[i].id);
+    try std.testing.expectEqual(@as(u32, 0), dispatch(@backingInt(Action.down), 3));
+    try std.testing.expectEqual(@as(u32, 0), dispatch(@backingInt(Action.up), 4));
+    _ = dispatch(@backingInt(Action.up), 3);
+    for ([_]u32{ 1, 2, 4, 3, 5, 6, 7, 8 }, 0..) |id, i| try std.testing.expectEqual(id, state.tasks[i].id);
+    inputForTest(drop, "3:4");
+    for (state.tasks[0..8], 1..) |task, id| try std.testing.expectEqual(id, task.id);
+    for ([_][]const u8{ "", ":", "3", "3:", "3:3", "03:4", "3:+4", "3:4:7", "3:10000", "1:3", "3:5", "7:9" }) |value| {
+        inputForTest(drop, value);
+        try std.testing.expectEqual(@as(usize, 0), output_len);
+    }
+    inputForTest(Field.title.kind(1), "Hidden task");
+    try std.testing.expectEqual(@as(usize, 0), output_len);
+    inputForTest(@backingInt(Input.sort), "title");
+    inputForTest(drop, "3:7");
+    try std.testing.expectEqual(@as(usize, 0), output_len);
+    try std.testing.expectEqual(@as(u32, 0), dispatch(@backingInt(Action.down), 3));
+    for (state.tasks[0..8], 1..) |task, id| try std.testing.expectEqual(id, task.id);
+}
+
 test "workspace font preference is bounded retained on reset and recovered" {
     _ = init();
-    inputForTest(.notes, "Keep my draft");
+    inputForTest(Field.notes.kind(3), "Keep my draft");
     _ = dispatch(@backingInt(Action.font_increase), 0);
     try std.testing.expect(std.mem.indexOf(u8, output[0..output_len], "--font-scale:110") != null);
     try std.testing.expect(std.mem.indexOf(u8, output[0..output_len], "H\t") == null);
@@ -597,16 +801,16 @@ test "workspace font preference is bounded retained on reset and recovered" {
 test "workspace bounds creation removal and malformed input" {
     _ = init();
     @memset(exchange[0..193], 'x');
-    _ = setInput(@backingInt(Input.title), 193);
+    _ = setInput(Field.title.kind(3), 193);
     try std.testing.expectEqualStrings("Build the component library", state.tasks[2].title.slice());
     exchange[0] = 0xff;
-    _ = setInput(@backingInt(Input.title), 1);
-    _ = setInput(@backingInt(Input.title), exchange.len + 1);
+    _ = setInput(Field.title.kind(3), 1);
+    _ = setInput(Field.title.kind(3), exchange.len + 1);
     try std.testing.expectEqualStrings("Build the component library", state.tasks[2].title.slice());
     for (0..30) |_| _ = dispatch(@backingInt(Action.add), 0);
     try std.testing.expectEqual(@as(usize, max_tasks), state.len);
     try std.testing.expect(resync() > 0);
-    for (0..max_tasks) |_| _ = dispatch(@backingInt(Action.remove), 0);
+    for (0..max_tasks) |_| _ = dispatch(@backingInt(Action.remove), @intCast(state.selected));
     try std.testing.expectEqual(@as(usize, 0), state.len);
     try std.testing.expect(resync() > 0);
     _ = dispatch(@backingInt(Action.reset), 0);
@@ -614,30 +818,46 @@ test "workspace bounds creation removal and malformed input" {
 }
 test "workspace filters and escaped maximum values survive recovery" {
     _ = init();
-    inputForTest(.search, "COMPONENT");
+    inputForTest(@backingInt(Input.search), "COMPONENT");
     try std.testing.expect(matches(&state, &state.tasks[2]));
     try std.testing.expect(!matches(&state, &state.tasks[0]));
     _ = dispatch(@backingInt(Action.clear), 0);
-    @memset(exchange[0..1024], '"');
-    _ = setInput(@backingInt(Input.notes), 1024);
-    try std.testing.expectEqual(@as(usize, 1024), state.tasks[2].notes.len);
+    @memset(exchange[0..256], '"');
+    _ = setInput(Field.notes.kind(3), 256);
+    try std.testing.expectEqual(@as(usize, 256), state.tasks[2].notes.len);
     try std.testing.expect(resync() > 0);
 }
 
 test "workspace maximum escaped task collection admits full recovery" {
     var candidate = seed();
     candidate.len = max_tasks;
+    candidate.next_id = 10000;
+    candidate.selected = 9999;
     var title: [192]u8 = @splat('"');
     var notes: [1024]u8 = @splat('"');
     for (&candidate.tasks, 0..) |*task, i| {
-        task.* = .{ .id = @intCast(i + 1), .code = Text(16).from("FW-124"), .title = Text(192).from(&title), .notes = Text(1024).from(&notes) };
+        task.* = .{ .id = @intCast(i + 9976), .code = Text(16).from("FW-10099"), .title = Text(192).from(&title), .notes = Text(1024).from(&notes), .owner = 2 };
     }
+    candidate.activity_len = max_activity;
+    candidate.next_activity = 10000;
+    for (&candidate.activity, 0..) |*item, i| item.* = .{
+        .id = @intCast(i + 9995),
+        .task = 9999,
+        .label = "Updated task details",
+        .detail = Text(192).from(&title),
+    };
+    candidate.query = Text(192).from(&title);
     try std.testing.expect(render(.{ .candidate = candidate, .mode = .full }) > 0);
     try std.testing.expectEqual(@as(usize, max_tasks), state.len);
+    inputForTest(@backingInt(Input.search), "no match");
+    try std.testing.expectEqual(max_tasks, std.mem.count(u8, output[0..output_len], "D\t"));
+    try std.testing.expect(dispatch(@backingInt(Action.clear), 0) > 0);
+    try std.testing.expectEqual(max_tasks, std.mem.count(u8, output[0..output_len], "J\t"));
+    try std.testing.expect(inspectRender() > 0);
     try std.testing.expect(resync() > 0);
 }
 
-test "workspace sessions round trip bounded owned state without focus" {
+test "workspace sessions round trip bounded owned state" {
     var original = seed();
     original.len = max_tasks;
     original.next_id = max_tasks + 1;
@@ -645,7 +865,6 @@ test "workspace sessions round trip bounded owned state without focus" {
     original.filter = 2;
     original.sort = .priority;
     original.font_size = 140;
-    original.focus_revision = 88;
     var title: [192]u8 = @splat('"');
     var notes: [1024]u8 = @splat('"');
     for (&original.tasks, 0..) |*task, i| task.* = .{
@@ -680,7 +899,6 @@ test "workspace sessions round trip bounded owned state without focus" {
     try std.testing.expectEqual(original.sort, restored.sort);
     try std.testing.expectEqual(original.filter, restored.filter);
     try std.testing.expectEqual(original.font_size, restored.font_size);
-    try std.testing.expectEqual(@as(u32, 0), restored.focus_revision);
     try std.testing.expect(render(.{ .candidate = restored, .mode = .full }) > 0);
     try std.testing.expect(resync() > 0);
 }

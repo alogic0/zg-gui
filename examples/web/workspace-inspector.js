@@ -28,6 +28,7 @@ function readReport(wasm) {
 function describe(element) {
   if (!element) return 'Unavailable';
   if (element.id) return '#' + element.id;
+  if (element.dataset.field) return element.localName + '[data-field="' + element.dataset.field + '"]';
   if (element.matches('tr[data-task]')) return 'tr[data-task="' + element.dataset.task + '"]';
   if (element.classList.length) return '.' + element.classList[0];
   const parent = element.parentElement?.classList[0];
@@ -42,6 +43,7 @@ export function connectInspector({ root, wasm, signal }) {
   const list = panel.querySelector('[data-inspector-commands]');
   const pause = panel.querySelector('[data-inspector-pause]');
   const actions = panel.querySelector('.inspector-actions');
+  const steps = panel.querySelector('[data-guide-controls]');
   const next = panel.querySelector('[data-inspector-next]');
   const move = panel.querySelector('[data-inspector-move]');
   const edit = panel.querySelector('[data-inspector-edit]');
@@ -51,8 +53,20 @@ export function connectInspector({ root, wasm, signal }) {
   // controls as a visitor so all transitions and their effects stay in Zig.
   const nextTask = () => root.querySelector('[data-selected="true"] + tr .task-title')
     ?? root.querySelector('tr[data-selected="false"] .task-title');
-  const moveControl = () => root.querySelector('[data-move]:enabled');
+  const taskName = () => root.querySelector('tr[data-selected="true"] .task-title');
+  const moveControl = () => root.querySelector('tr[data-selected="true"] [data-move]:enabled');
   let paused = false;
+  let guiding = false;
+
+  function showControls(visible) {
+    actions.hidden = !visible || guiding;
+    steps.hidden = !visible || !guiding;
+    if (guiding) {
+      const all = root.querySelector('.task-filters [data-value="0"]');
+      steps.querySelector('[data-step="filter"]').textContent =
+        all.getAttribute('aria-pressed') === 'true' ? '3. Filter' : '3. Restore';
+    }
+  }
 
   function clearTargets() {
     for (const node of root.querySelectorAll('[data-inspected]')) node.removeAttribute('data-inspected');
@@ -89,12 +103,12 @@ export function connectInspector({ root, wasm, signal }) {
       const { mode, bytes, count, commands } = readReport(wasm);
       const label = mode === 'full' ? 'Full render' : count + (count === 1 ? ' command' : ' commands');
       summary.textContent = label + ' · ' + bytes + ' bytes';
-      actions.hidden = false;
+      showControls(true);
       next.disabled = !nextTask();
       const control = moveControl();
-      move.disabled = !control || next.disabled || !root.querySelector('tr[data-selected="true"]');
+      move.disabled = !control;
       move.textContent = control?.dataset.move === 'down' ? 'Move down' : 'Move up';
-      edit.disabled = !root.querySelector('#task-title')?.checkVisibility();
+      edit.disabled = !taskName()?.checkVisibility();
       if (count) {
         hint.textContent = (count > commands.length ? 'First ' + commands.length + ' shown. ' : '') + 'Select a command to locate its target.';
         list.setAttribute('aria-label', 'Commands in execution order');
@@ -104,14 +118,15 @@ export function connectInspector({ root, wasm, signal }) {
         hint.textContent = next.disabled ? 'Inspect a live element or change the workspace to see commands.'
           : 'Inspect a live element or try Next task to see Zig’s commands.';
         list.setAttribute('aria-label', 'Live workspace elements');
-        const elements = [...root.querySelectorAll('[data-inspect-label][data-node-id]')].filter(el => el.checkVisibility());
+        const elements = [...root.querySelectorAll('[data-inspect-label][data-node-id]')]
+          .filter(el => !el.closest('tr[data-selected="false"]') && el.checkVisibility());
         list.replaceChildren(...elements.map(el => entry({ node: el.dataset.nodeId }, el)));
       }
       panel.scrollTop = 0;
     } catch {
       clearTargets();
       list.replaceChildren();
-      actions.hidden = true;
+      showControls(false);
       summary.textContent = 'Report unavailable';
       hint.textContent = 'The workspace still works. Try another edit or reload the page.';
     }
@@ -124,7 +139,7 @@ export function connectInspector({ root, wasm, signal }) {
     panel.querySelector('[data-inspector-state]').textContent = paused ? 'Paused' : 'Live';
     if (!paused) return refresh();
     clearTargets();
-    actions.hidden = true;
+    showControls(false);
     hint.textContent = 'This update is frozen. Resume to see the latest changes.';
     for (const button of list.querySelectorAll('button')) {
       button.removeAttribute('aria-pressed');
@@ -141,28 +156,100 @@ export function connectInspector({ root, wasm, signal }) {
     if (returnFocus && !signal.aborted) toggle()?.focus({ preventScroll: true });
   }
 
-  root.addEventListener('click', event => {
-    if (!event.target.closest?.('[data-inspector-toggle]')) return;
-    if (!panel.hidden) return close();
+  function open() {
     panel.hidden = false;
     setPaused(false);
+  }
+
+  function editName() {
+    const input = taskName();
+    if (!input) return;
+    input.scrollIntoView({ block: 'center', behavior: 'instant' });
+    input.focus({ preventScroll: true });
+    input.select();
+    hint.textContent = 'Type a new name and press Enter to see Set value. Esc cancels the edit.';
+  }
+
+  function guide(step) {
+    const status = root.querySelector('[data-guide-status]');
+    guiding = true;
+    open();
+    for (const button of [...steps.children, ...root.querySelectorAll('[data-guide]')]) {
+      if ((button.dataset.step ?? button.dataset.guide) === step) button.setAttribute('aria-current', 'step');
+      else button.removeAttribute('aria-current');
+    }
+    function explain(text) {
+      status.textContent = text;
+      if (!steps.hidden) hint.textContent = text;
+    }
+    if (step === 'filter') {
+      const all = root.querySelector('.task-filters [data-value="0"]');
+      const narrow = all.getAttribute('aria-pressed') === 'true';
+      const filter = narrow ? root.querySelector('.task-filters [data-value="2"]') : all;
+      const before = root.querySelectorAll('tr[data-task]').length;
+      filter.click();
+      const after = root.querySelectorAll('tr[data-task]').length;
+      explain(before === after ? 'No rows changed. Try clearing the search or changing a task’s status.'
+        : narrow ? 'Remove took rows out of the table. Choose Restore to bring them back.'
+        : 'Append brought rows back with their saved values.');
+      root.querySelector('.task-filters').scrollIntoView({ block: 'start', behavior: 'instant' });
+      return;
+    }
+    if (!taskName()) nextTask()?.click();
+    if (!taskName()) {
+      explain('No tasks are visible. Clear the filters or add a task first.');
+    } else if (step === 'edit') {
+      status.textContent = 'Save with Enter or cancel with Esc. Then try moving the row.';
+      editName();
+    } else if (step === 'move') {
+      const control = moveControl();
+      if (!control) {
+        explain('Show at least two tasks and choose Manual order to move a row.');
+        return;
+      }
+      control.click();
+      explain('Select a Move command to locate the same row in its new position.');
+      taskName()?.scrollIntoView({ block: 'nearest', behavior: 'instant' });
+    }
+  }
+
+  function toggleGuide(show) {
+    root.querySelector('#how').hidden = !show;
+    root.querySelector('[data-how-toggle]').setAttribute('aria-expanded', String(show));
+    if (!show) {
+      guiding = false;
+      refresh();
+    }
+  }
+
+  function followGuideLink() {
+    if (signal.aborted || location.hash !== '#how' || !root.querySelector('#how')) return;
+    toggleGuide(true);
+    root.querySelector('#how').scrollIntoView({ block: 'nearest', behavior: 'instant' });
+  }
+  // The observer is connected just before the first render.
+  queueMicrotask(followGuideLink);
+  window.addEventListener('hashchange', followGuideLink, { signal });
+  root.addEventListener('click', event => {
+    const step = event.target.closest?.('[data-guide]');
+    if (step) return guide(step.dataset.guide);
+    if (event.target.closest?.('[data-how-toggle]')) return toggleGuide(root.querySelector('#how').hidden);
+    if (!event.target.closest?.('[data-inspector-toggle]')) return;
+    if (!panel.hidden) return close();
+    open();
     panel.querySelector('h2').focus({ preventScroll: true });
   }, { signal });
   pause.addEventListener('click', () => setPaused(!paused), { signal });
+  steps.addEventListener('click', ({ target }) => {
+    if (target.dataset.step) guide(target.dataset.step);
+  }, { signal });
   panel.querySelector('[data-inspector-close]').addEventListener('click', close, { signal });
   document.addEventListener('keydown', event => {
     if (event.key === 'Escape' && !panel.hidden && !event.defaultPrevented) close();
   }, { signal });
   next.addEventListener('click', () => nextTask()?.click(), { signal });
   move.addEventListener('click', () => moveControl()?.click(), { signal });
-  edit.addEventListener('click', () => {
-    const input = root.querySelector('#task-title');
-    if (!input) return;
-    input.scrollIntoView({ block: 'center', behavior: 'instant' });
-    input.focus({ preventScroll: true });
-    input.select();
-    hint.textContent = 'Type in the selected name to see Zig update the input and row.';
-  }, { signal });
+  edit.addEventListener('click', editName, { signal });
   list.addEventListener('click', event => {
     const button = event.target.closest('button[data-target]');
     if (!button || button.disabled || paused) return;

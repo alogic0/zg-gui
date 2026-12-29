@@ -90,65 +90,72 @@ test "browser workspace: basics option removal is explicit and remembers indepen
     );
 }
 
-test "browser workspace: whole task rows remain selectable after edits, sorting, filtering and reset" {
+fn openWorkspace(guard: *harness.SessionGuard) !void {
+    try guard.goto("/web/index.html");
+    // Chrome can change activeElement in a background tab without firing focusin.
+    guard.alloc.free(try guard.session.call("Page.bringToFront", "{}"));
+    try guard.session.waitForFunction("window.workspace && document.hasFocus()", 5000);
+}
+
+test "browser workspace: inline fields address only their own row through sorting, filtering and reset" {
     var guard = try Harness.getSession(std.testing.allocator, std.testing.io);
     defer guard.deinit();
-    try guard.goto("/index.html");
-
+    try openWorkspace(&guard);
     try guard.evalCheck(
-        \\async function waitFor(fn, timeout = 5000) {
-        \\  const t0 = Date.now();
-        \\  while (!fn()) {
-        \\    if (Date.now() - t0 > timeout) throw new Error('Timeout');
-        \\    await new Promise(r => setTimeout(r, 20));
-        \\  }
-        \\}
-        \\await waitFor(() => window.workspace);
-        \\
-        \\const selectRow = (id, targetSel) => {
-        \\  const row = document.querySelector(`[data-task="${id}"]`);
-        \\  assert.ok(row, 'Row not found: ' + id);
-        \\  const el = row.querySelector(targetSel) || row;
-        \\  el.click();
-        \\  const selRow = document.querySelector('tr[data-selected="true"]');
-        \\  assert.equal(selRow?.getAttribute('data-task'), String(id));
+        \\const row = id => document.querySelector('tr[data-task="' + id + '"]');
+        \\const field = (id, name) => row(id).querySelector('[data-field="' + name + '"]');
+        \\const change = (element, value) => {
+        \\  element.focus({preventScroll:true});
+        \\  element.value = value;
+        \\  element.dispatchEvent(new Event('change', {bubbles:true}));
         \\};
-        \\
-        \\selectRow(5, '.status-badge');
-        \\const titleInput = document.querySelector('#task-title');
-        \\const notesInput = document.querySelector('#task-notes');
-        \\assert.ok(titleInput && notesInput, 'Inputs not found');
-        \\
-        \\titleInput.value = 'Edited task';
-        \\titleInput.dispatchEvent(new Event('input', { bubbles: true }));
-        \\notesInput.value = 'Retain this draft';
-        \\notesInput.dispatchEvent(new Event('input', { bubbles: true }));
-        \\
-        \\selectRow(4, '.priority');
-        \\selectRow(5, '.avatar');
-        \\assert.equal(titleInput.value, 'Edited task');
-        \\assert.equal(notesInput.value, 'Retain this draft');
-        \\
-        \\// Check sorting
-        \\const sortSelect = document.querySelector('.sort-control select');
-        \\if (sortSelect) {
-        \\  sortSelect.value = 'title';
-        \\  sortSelect.dispatchEvent(new Event('change', { bubbles: true }));
-        \\}
-        \\
-        \\// Filter button
-        \\const buttons = Array.from(document.querySelectorAll('button'));
-        \\const todoBtn = buttons.find(b => b.textContent.includes('To do'));
-        \\if (todoBtn) todoBtn.click();
-        \\
-        \\const allBtn = buttons.find(b => b.textContent.includes('All tasks'));
-        \\if (allBtn) allBtn.click();
-        \\
-        \\const resetBtn = buttons.find(b => b.textContent.includes('Reset demo'));
-        \\if (resetBtn) resetBtn.click();
-        \\
-        \\selectRow(5, '.status-badge');
-        \\return true;
+        \\const filter = value => document.querySelector('.task-filters [data-value="' + value + '"]').click();
+        \\const original = row(5), neighbor = row(4);
+        \\const title = field(5, 'title'), notes = field(5, 'notes');
+        \\assert.ok(!document.querySelector('.detail-panel'));
+        \\assert.ok(!notes.checkVisibility());
+        \\const toggle = original.querySelector('[data-notes-toggle]');
+        \\toggle.click();
+        \\assert.equal(toggle.getAttribute('aria-expanded'), 'true');
+        \\assert.ok(notes.checkVisibility());
+        \\change(title, 'Edited task');
+        \\change(notes, 'Retain these notes');
+        \\change(field(5, 'priority'), 'low');
+        \\change(field(5, 'owner'), '2');
+        \\change(field(4, 'status'), 'done');
+        \\assert.equal(document.querySelector('tr[data-selected=true]'), neighbor);
+        \\assert.equal(document.activeElement, field(4, 'status'));
+        \\assert.equal(neighbor.dataset.status, 'done');
+        \\assert.equal(field(5, 'status').value, 'planned');
+        \\assert.equal(field(4, 'priority').value, 'high');
+        \\assert.equal(field(4, 'owner').value, '0');
+        \\const sort = document.querySelector('.sort-control select');
+        \\change(sort, 'title');
+        \\assert.equal(row(5), original);
+        \\assert.equal(field(5, 'title'), title);
+        \\assert.equal(field(5, 'notes'), notes);
+        \\assert.ok(notes.checkVisibility());
+        \\assert.ok([...original.querySelectorAll('[data-move]')].every(button => button.disabled));
+        \\assert.ok(!original.querySelector('[data-drag]').draggable || original.querySelector('[data-drag]').disabled);
+        \\toggle.click();
+        \\assert.equal(toggle.getAttribute('aria-expanded'), 'false');
+        \\filter(3);
+        \\assert.ok(!row(5) && row(4) === neighbor);
+        \\filter(1);
+        \\assert.ok(!row(4));
+        \\assert.equal(field(5, 'title').value, 'Edited task');
+        \\assert.equal(field(5, 'notes').value, 'Retain these notes');
+        \\assert.equal(field(5, 'priority').value, 'low');
+        \\assert.equal(field(5, 'owner').value, '2');
+        \\filter(0);
+        \\assert.equal(field(4, 'status').value, 'done');
+        \\change(sort, 'manual');
+        \\assert.ok(!row(5).querySelector('[data-move=up]').disabled);
+        \\[...document.querySelectorAll('button')].find(b => b.textContent.includes('Reset demo')).click();
+        \\assert.equal(field(5, 'title').value, 'Write the product story');
+        \\assert.equal(field(4, 'status').value, 'active');
+        \\field(5, 'owner').focus();
+        \\assert.equal(document.querySelector('tr[data-selected=true]'), row(5));
     );
 }
 
@@ -162,8 +169,7 @@ fn followDemo(guard: *harness.SessionGuard, comptime file: []const u8) !void {
 test "browser workspace: theme follows demo links and remains usable when storage fails" {
     var guard = try Harness.getSession(std.testing.allocator, std.testing.io);
     defer guard.deinit();
-    try guard.goto("/web/index.html");
-    try guard.session.waitForFunction("window.workspace", 5000);
+    try openWorkspace(&guard);
     try guard.evalCheck(
         \\const toggle = document.querySelector('.theme-toggle');
         \\toggle.focus();
@@ -224,26 +230,30 @@ test "browser workspace: control graphics scale within padded targets at every l
     );
 }
 
-test "browser workspace: tasks, drafts and view state survive page navigation and reload" {
+test "browser workspace: row edits, notes and view state survive page navigation and reload" {
     var guard = try Harness.getSession(std.testing.allocator, std.testing.io);
     defer guard.deinit();
-    try guard.goto("/web/index.html");
-    try guard.session.waitForFunction("window.workspace", 5000);
+    try openWorkspace(&guard);
+    try guard.session.click("[data-add-task]");
     try guard.evalCheck(
-        \\document.querySelector('#tasks .panel-heading .button.primary').click();
-        \\const title = document.querySelector('#task-title');
-        \\title.value = 'Keep this new task 🧭';
-        \\title.dispatchEvent(new Event('input', { bubbles: true }));
-        \\const notes = document.querySelector('#task-notes');
-        \\notes.value = 'Saved notes\n<&> 🧭';
-        \\notes.dispatchEvent(new Event('input', { bubbles: true }));
+        \\const row = document.querySelector('tr[data-selected=true]');
+        \\assert.equal(row.dataset.task, '9');
+        \\assert.equal(document.activeElement, row.querySelector('.task-title'));
+    );
+    try guard.session.fill("tr[data-task='9'] .task-title", "Keep this new task 🧭");
+    try guard.session.click("tr[data-task='9'] [data-notes-toggle]");
+    try guard.session.fill("tr[data-task='9'] [data-field=notes]", "Saved notes\n<&> 🧭");
+    try guard.session.fill("tr[data-task='5'] .task-title", "Second row edit");
+    try guard.evalCheck(
         \\document.querySelector('[aria-label="Increase font size"]').click();
         \\assert.ok(sessionStorage.getItem('zg-gui.workspace.session:/web/'));
     );
 
     const restored =
-        \\assert.equal(document.querySelector('#task-title').value, 'Keep this new task 🧭');
-        \\assert.equal(document.querySelector('#task-notes').value, 'Saved notes\n<&> 🧭');
+        \\assert.equal(document.querySelector('tr[data-task="9"] .task-title').value, 'Keep this new task 🧭');
+        \\assert.equal(document.querySelector('tr[data-task="9"] [data-field=notes]').value, 'Saved notes\n<&> 🧭');
+        \\assert.equal(document.querySelector('tr[data-selected=true]').dataset.task, '5');
+        \\assert.equal(document.querySelector('tr[data-selected=true] .task-title').value, 'Second row edit');
         \\assert.equal(document.querySelector('[aria-label="Font size"]').textContent, '110%');
         \\assert.equal(document.querySelectorAll('#tasks tbody tr').length, 9);
     ;
@@ -263,75 +273,217 @@ test "browser workspace: tasks, drafts and view state survive page navigation an
 test "browser workspace: invalid snapshots and unavailable storage leave a usable workspace with honest feedback" {
     var guard = try Harness.getSession(std.testing.allocator, std.testing.io);
     defer guard.deinit();
-    try guard.goto("/web/index.html");
-
+    try openWorkspace(&guard);
+    try guard.evalCheck("sessionStorage.setItem('zg-gui.workspace.session:/web/', '%%%broken')");
+    try guard.session.reload();
+    try guard.session.waitForFunction("performance.getEntriesByType('navigation')[0]?.type === 'reload' && window.workspace", 5000);
     try guard.evalCheck(
-        \\async function waitFor(fn, timeout = 5000) {
-        \\  const t0 = Date.now();
-        \\  while (!fn()) {
-        \\    if (Date.now() - t0 > timeout) throw new Error('Timeout');
-        \\    await new Promise(r => setTimeout(r, 20));
-        \\  }
-        \\}
-        \\await waitFor(() => window.workspace);
-        \\
-        \\const key = 'zg-gui.workspace.session:/web/';
-        \\sessionStorage.setItem(key, '%%%broken');
-        \\
-        \\// Re-init workspace from broken session
-        \\window.location.reload();
-        \\await waitFor(() => window.workspace);
-        \\
-        \\const rows = document.querySelectorAll('tbody tr');
-        \\assert.equal(rows.length, 8);
-        \\const status = document.querySelector('[data-save-status]')?.textContent || '';
-        \\assert.ok(status.includes('could not be restored') || status.length > 0);
-        \\return true;
+        \\const status = document.querySelector('[data-save-status]');
+        \\assert.equal(document.querySelectorAll('tbody tr').length, 8);
+        \\assert.match(status.textContent, /could not be restored/);
+        \\Object.defineProperty(window, 'sessionStorage', { get() { throw new DOMException('Denied', 'SecurityError'); } });
+        \\document.querySelector('[data-add-task]').click();
+        \\await Promise.resolve();
+        \\assert.equal(document.querySelectorAll('tbody tr').length, 9);
+        \\assert.match(status.textContent, /Saving unavailable/);
     );
 }
 
-test "browser workspace: workspace edits, filters and reorders retained controls through the real WASM host" {
+// Real key events let Chrome run native Tab traversal and emit change on blur.
+const Key = enum(u8) { Tab = 9, Enter = 13, Escape = 27, ArrowUp = 38, ArrowDown = 40 };
+
+fn press(guard: *harness.SessionGuard, key: Key) !void {
+    for ([_][]const u8{ "keyDown", "keyUp" }) |event| {
+        const params = try std.json.Stringify.valueAlloc(guard.alloc, .{
+            .type = event,
+            .key = @tagName(key),
+            .code = @tagName(key),
+            .windowsVirtualKeyCode = @backingInt(key),
+        }, .{});
+        defer guard.alloc.free(params);
+        guard.alloc.free(try guard.session.call("Input.dispatchKeyEvent", params));
+    }
+}
+
+fn typeText(guard: *harness.SessionGuard, text: []const u8) !void {
+    const params = try std.json.Stringify.valueAlloc(guard.alloc, .{ .text = text }, .{});
+    defer guard.alloc.free(params);
+    guard.alloc.free(try guard.session.call("Input.insertText", params));
+}
+
+test "browser workspace: DOM moves do not commit drafts or overwrite the inspector report" {
     var guard = try Harness.getSession(std.testing.allocator, std.testing.io);
     defer guard.deinit();
-    try guard.goto("/index.html");
-
+    try openWorkspace(&guard);
     try guard.evalCheck(
-        \\async function waitFor(fn, timeout = 5000) {
-        \\  const t0 = Date.now();
-        \\  while (!fn()) {
-        \\    if (Date.now() - t0 > timeout) throw new Error('Timeout');
-        \\    await new Promise(r => setTimeout(r, 20));
-        \\  }
-        \\}
-        \\await waitFor(() => window.workspace);
-        \\
-        \\const initialRows = document.querySelectorAll('tbody tr');
-        \\assert.equal(initialRows.length, 8);
-        \\
-        \\const initialMetric = document.querySelector('.metric-value')?.textContent;
-        \\assert.equal(initialMetric, '38%');
-        \\
-        \\const title = document.querySelector('#task-title');
-        \\assert.equal(title?.value, 'Build the component library');
-        \\title.value = 'Reusable controls <&> 🧭';
-        \\title.dispatchEvent(new Event('input', { bubbles: true }));
-        \\
-        \\assert.equal(document.querySelector('[data-task="3"] .task-title > span')?.textContent, 'Reusable controls <&> 🧭');
-        \\
-        \\window.workspace.setInput({ kind: 4, value: 'done' });
-        \\assert.equal(document.querySelector('.metric-value')?.textContent, '50%');
-        \\
-        \\// Filter to in progress
-        \\const buttons = Array.from(document.querySelectorAll('button'));
-        \\const inProgressBtn = buttons.find(b => b.textContent.includes('In progress'));
-        \\if (inProgressBtn) inProgressBtn.click();
-        \\assert.equal(document.querySelectorAll('tbody tr').length, 2);
-        \\
-        \\// Clear filter
-        \\const clearBtn = buttons.find(b => b.textContent.includes('Clear filters'));
-        \\if (clearBtn) clearBtn.click();
+        \\document.querySelector('[data-inspector-toggle]').click();
+        \\window.draftRow = document.querySelector('tr[data-selected=true]');
+        \\window.draft = draftRow.querySelector('.task-title');
+        \\window.savedName = draft.value;
+        \\draft.focus();
+        \\draft.select();
+    );
+    try typeText(&guard, "Temporary draft");
+    try guard.evalCheck(
+        \\draft.setSelectionRange(4, 7);
+        \\draftRow.querySelector('[data-move=up]').click();
+        \\assert.ok(document.querySelector('[data-op=M]'));
+        \\assert.equal(document.activeElement, draft);
+        \\assert.equal(draft.selectionStart, 4);
+        \\assert.equal(draft.selectionEnd, 7);
+        \\assert.equal(draft.value, 'Temporary draft');
+        \\assert.ok(!document.querySelector('#activity').textContent.includes(draft.value));
+    );
+    try press(&guard, .Escape);
+    try guard.evalCheck(
+        \\assert.equal(draft.value, savedName);
+        \\const sort = document.querySelector('.sort-control select');
+        \\sort.value = 'title';
+        \\sort.dispatchEvent(new Event('change', { bubbles:true }));
+        \\draft.focus();
+        \\draft.select();
+    );
+    try typeText(&guard, "Zebra");
+    try press(&guard, .Enter);
+    try guard.evalCheck(
+        \\assert.equal(document.querySelector('tbody tr:last-child'), draftRow);
+        \\assert.ok(document.querySelector('[data-op=V][data-target="' + draft.dataset.nodeId + '"]'));
+        \\assert.ok(document.querySelector('[data-op=M]'));
+        \\assert.equal(draft.value, 'Zebra');
+    );
+}
+
+test "browser workspace: cancel, commit, Tab and filter keep edits with the correct row" {
+    var guard = try Harness.getSession(std.testing.allocator, std.testing.io);
+    defer guard.deinit();
+    try openWorkspace(&guard);
+    try guard.evalCheck(
         \\assert.equal(document.querySelectorAll('tbody tr').length, 8);
-        \\return true;
+        \\assert.equal(document.querySelector('.metric-value').textContent, '38%');
+        \\document.querySelector('[data-inspector-toggle]').click();
+        \\window.editedRow = document.querySelector('tr[data-task="3"]');
+        \\window.editedTitle = editedRow.querySelector('.task-title');
+        \\assert.equal(editedTitle.value, 'Build the component library');
+        \\editedTitle.focus();
+        \\editedTitle.select();
+    );
+    try typeText(&guard, "Discard this");
+    try press(&guard, .Escape);
+    try guard.evalCheck(
+        \\assert.equal(editedTitle.value, 'Build the component library');
+        \\assert.ok(!document.querySelector('#dom-inspector').hidden);
+        \\assert.ok(!document.querySelector('#activity').textContent.includes('Discard this'));
+        \\editedTitle.focus();
+        \\editedTitle.select();
+    );
+    try typeText(&guard, "Reusable controls <&> 🧭");
+    try press(&guard, .Enter);
+    try guard.evalCheck(
+        \\assert.equal(editedRow.querySelector('.task-title'), editedTitle);
+        \\assert.ok(document.querySelector('#activity').textContent.includes('Reusable controls <&> 🧭'));
+        \\assert.ok(!document.querySelector('#dom-inspector').textContent.includes('Reusable controls'));
+        \\editedTitle.focus();
+        \\editedTitle.select();
+    );
+    try typeText(&guard, "Committed on Tab");
+    try press(&guard, .Tab);
+    try guard.evalCheck(
+        \\const status = editedRow.querySelector('[data-field=status]');
+        \\assert.equal(document.activeElement, status);
+        \\assert.ok(document.querySelector('#activity').textContent.includes('Committed on Tab'));
+        \\status.value = 'done';
+        \\status.dispatchEvent(new Event('change', { bubbles: true }));
+        \\assert.equal(editedRow.dataset.status, 'done');
+        \\assert.equal(document.activeElement, status);
+        \\assert.equal(document.querySelector('.metric-value').textContent, '50%');
+        \\const retained = document.querySelector('tr[data-task="4"]');
+        \\document.querySelector('.task-filters [data-value="2"]').click();
+        \\assert.equal(document.querySelectorAll('tbody tr').length, 2);
+        \\assert.ok(!editedRow.isConnected && retained.isConnected);
+        \\document.querySelector('.task-filters [data-value="0"]').click();
+        \\assert.equal(document.querySelectorAll('tbody tr').length, 8);
+        \\assert.equal(document.querySelector('tr[data-task="3"] .task-title').value, 'Committed on Tab');
+        \\assert.equal(document.querySelector('tr[data-task="4"]'), retained);
+    );
+}
+
+test "browser workspace: keyboard and drag moves retain row controls and notes, with deletion via the row menu" {
+    var guard = try Harness.getSession(std.testing.allocator, std.testing.io);
+    defer guard.deinit();
+    try openWorkspace(&guard);
+    try guard.evalCheck(
+        \\window.moving = document.querySelector('tr[data-task="5"]');
+        \\window.previousRow = moving.previousElementSibling;
+        \\window.grip = moving.querySelector('[data-drag]');
+        \\window.notes = moving.querySelector('[data-field=notes]');
+        \\moving.querySelector('[data-notes-toggle]').click();
+        \\assert.ok(grip.draggable && notes.checkVisibility());
+        \\grip.focus();
+    );
+    try press(&guard, .ArrowUp);
+    try guard.evalCheck(
+        \\assert.equal(moving.nextElementSibling, previousRow);
+        \\assert.equal(document.activeElement, grip);
+        \\assert.ok(notes.isConnected && notes.checkVisibility());
+    );
+    try press(&guard, .ArrowDown);
+    try guard.evalCheck(
+        \\assert.equal(moving.previousElementSibling, previousRow);
+        \\assert.equal(document.activeElement, grip);
+        \\const target = document.querySelector('tr[data-task="2"]');
+        \\const transfer = new DataTransfer();
+        \\const drag = (node, type) => node.dispatchEvent(new DragEvent(type,
+        \\  { dataTransfer:transfer, bubbles:true, cancelable:true }));
+        \\assert.ok(drag(grip, 'dragstart'));
+        \\assert.ok(!drag(target, 'dragover'), 'Target must accept the drop');
+        \\drag(target, 'drop');
+        \\drag(grip, 'dragend');
+        \\assert.equal(moving.nextElementSibling, target);
+        \\assert.ok(!document.querySelector('tr[data-drop-target=true]'));
+        \\assert.ok(notes.isConnected && notes.checkVisibility());
+        \\const menu = moving.querySelector('.task-menu');
+        \\menu.querySelector('summary').click();
+        \\assert.ok(menu.open && menu.querySelector('[data-delete]').checkVisibility());
+        \\menu.querySelector('[data-delete]').click();
+        \\assert.ok(!moving.isConnected && target.isConnected && previousRow.isConnected);
+        \\assert.equal(document.querySelectorAll('tbody tr').length, 7);
+    );
+}
+
+test "browser workspace: mobile taps select and edit inline without leaving the visible row" {
+    var guard = try Harness.getSession(std.testing.allocator, std.testing.io);
+    defer guard.deinit();
+    try guard.session.setDeviceMetrics(320, 568);
+    try openWorkspace(&guard);
+    try guard.evalCheck(
+        \\await document.fonts.ready;
+        \\const row = document.querySelector('tr[data-task="5"]');
+        \\row.scrollIntoView({block:'center', behavior:'instant'});
+        \\const frame = () => new Promise(requestAnimationFrame);
+        \\await frame();
+        \\const offset = scrollY;
+        \\const before = document.activeElement;
+        \\row.querySelector('td').click();
+        \\await frame();
+        \\assert.equal(document.querySelector('tr[data-selected=true]'), row);
+        \\assert.equal(document.activeElement, before);
+        \\assert.equal(scrollY, offset);
+        \\for (const name of ['title', 'status', 'priority', 'owner']) {
+        \\  const field = row.querySelector('[data-field="' + name + '"]');
+        \\  const rect = field.getBoundingClientRect();
+        \\  assert.ok(field.checkVisibility() && rect.width > 0 && rect.height > 0, name);
+        \\  assert.ok(rect.left >= 0 && rect.right <= innerWidth && rect.top >= 0 && rect.bottom <= innerHeight, name);
+        \\  field.focus();
+        \\  field.click();
+        \\  await frame();
+        \\  assert.equal(document.activeElement, field, name);
+        \\  assert.equal(scrollY, offset, name);
+        \\}
+        \\row.querySelector('[data-notes-toggle]').click();
+        \\const notes = row.querySelector('[data-field=notes]');
+        \\assert.ok(notes.checkVisibility());
+        \\assert.ok(notes.getBoundingClientRect().top >= row.querySelector('.task-title').getBoundingClientRect().bottom);
+        \\assert.ok(document.documentElement.scrollWidth <= innerWidth);
     );
 }
 
@@ -377,13 +529,12 @@ test "browser workspace: text zoom preserves the site header, edits and input fo
     var guard = try Harness.getSession(std.testing.allocator, std.testing.io);
     defer guard.deinit();
     try guard.session.setDeviceMetrics(1366, 900);
-    try guard.goto("/web/index.html");
-    try guard.session.waitForFunction("window.workspace", 5000);
+    try openWorkspace(&guard);
     try guard.evalCheck(
         \\const inc = document.querySelector('[aria-label="Increase font size"]');
         \\const dec = document.querySelector('[aria-label="Decrease font size"]');
         \\const label = document.querySelector('[aria-label="Font size"]');
-        \\const title = document.querySelector('#task-title');
+        \\const title = document.querySelector('tr[data-selected=true] .task-title');
         \\title.focus({ preventScroll: true });
         \\title.value = 'Still editing';
         \\title.dispatchEvent(new Event('input', { bubbles: true }));
@@ -396,7 +547,7 @@ test "browser workspace: text zoom preserves the site header, edits and input fo
         \\  assert.equal(label.textContent, expected);
         \\  assert.equal(document.querySelector('.site-header'), header);
         \\  assert.deepEqual(layout(), initial, 'Header moved at ' + expected);
-        \\  assert.equal(document.querySelector('#task-title'), title);
+        \\  assert.equal(document.querySelector('tr[data-selected=true] .task-title'), title);
         \\  assert.equal(document.activeElement, title);
         \\  assert.equal(title.value, 'Still editing');
         \\};
@@ -411,12 +562,67 @@ test "browser workspace: text zoom preserves the site header, edits and input fo
     );
 }
 
+test "browser workspace: walkthrough opens in place and uses real patch-producing controls" {
+    var guard = try Harness.getSession(std.testing.allocator, std.testing.io);
+    defer guard.deinit();
+    try guard.session.setDeviceMetrics(390, 844);
+    try openWorkspace(&guard);
+    try guard.evalCheck(
+        \\const toggle = document.querySelector('[data-how-toggle]');
+        \\const guide = document.querySelector('#how');
+        \\const panel = document.querySelector('#dom-inspector');
+        \\const step = name => guide.querySelector('[data-guide="' + name + '"]');
+        \\const controls = panel.querySelector('[data-guide-controls]');
+        \\const shortcut = name => controls.querySelector('[data-step="' + name + '"]');
+        \\const rows = () => document.querySelectorAll('tr[data-task]');
+        \\const row = document.querySelector('tr[data-selected=true]');
+        \\const title = row.querySelector('.task-title');
+        \\const source = toggle.parentElement.querySelector('a[href="source.html"]');
+        \\assert.ok(source.checkVisibility() && source.textContent.includes('View source'));
+        \\assert.ok(toggle.checkVisibility() && toggle.textContent.includes('How it works'));
+        \\assert.ok(guide.hidden && panel.hidden);
+        \\assert.equal(toggle.getAttribute('aria-controls'), guide.id);
+        \\toggle.click();
+        \\assert.equal(toggle.getAttribute('aria-expanded'), 'true');
+        \\assert.ok(guide.checkVisibility() && step('edit').checkVisibility());
+        \\assert.ok(guide.getBoundingClientRect().top < innerHeight);
+        \\assert.ok(document.documentElement.scrollWidth <= innerWidth);
+        \\step('edit').click();
+        \\assert.ok(panel.checkVisibility());
+        \\assert.equal(document.activeElement, title);
+        \\assert.equal(title.selectionEnd - title.selectionStart, title.value.length);
+        \\title.value = 'Walkthrough edit';
+        \\title.dispatchEvent(new Event('change', {bubbles:true}));
+        \\assert.ok(panel.querySelector('[data-op=V][data-target="' + title.dataset.nodeId + '"]'));
+        \\const previous = row.previousElementSibling;
+        \\for (const action of ['move', 'filter']) {
+        \\  const button = shortcut(action);
+        \\  const rect = button.getBoundingClientRect();
+        \\  assert.ok(button.checkVisibility() && !button.disabled);
+        \\  assert.ok(rect.top >= 0 && rect.bottom <= innerHeight && rect.left >= 0 && rect.right <= innerWidth, action);
+        \\}
+        \\shortcut('move').click();
+        \\assert.ok(panel.querySelector('[data-op=M]'));
+        \\assert.equal(row.nextElementSibling, previous);
+        \\assert.equal(row.querySelector('.task-title'), title);
+        \\shortcut('filter').click();
+        \\assert.ok(rows().length > 0 && rows().length < 8);
+        \\assert.ok(panel.querySelector('[data-op=D]'));
+        \\step('filter').click();
+        \\assert.equal(rows().length, 8);
+        \\assert.ok(panel.querySelector('[data-op=J]'));
+        \\assert.equal(document.querySelector('tr[data-task="3"] .task-title').value, 'Walkthrough edit');
+        \\toggle.click();
+        \\assert.equal(toggle.getAttribute('aria-expanded'), 'false');
+        \\assert.ok(guide.hidden && !controls.checkVisibility());
+    );
+}
+
 test "browser workspace: inspect real elements before editing and run workspace shortcuts" {
     var guard = try Harness.getSession(std.testing.allocator, std.testing.io);
     defer guard.deinit();
     try guard.session.setDeviceMetrics(320, 568);
-    try guard.goto("/web/index.html");
-    try guard.session.waitForFunction("window.workspace", 5000);
+    try openWorkspace(&guard);
     try guard.evalCheck(
         \\const panel = document.querySelector('#dom-inspector');
         \\const next = panel.querySelector('[data-inspector-next]');
@@ -424,13 +630,13 @@ test "browser workspace: inspect real elements before editing and run workspace 
         \\const edit = panel.querySelector('[data-inspector-edit]');
         \\const selected = () => document.querySelector('tr[data-selected="true"]');
         \\const original = selected(), following = original.nextElementSibling;
-        \\const title = document.querySelector('#task-title');
+        \\const title = original.querySelector('.task-title');
         \\const initialName = title.value;
         \\document.querySelector('[data-inspector-toggle]').click();
         \\assert.ok(!panel.querySelector('[data-op]'));
         \\assert.ok(panel.scrollWidth <= panel.clientWidth);
-        \\for (const id of ['tasks', 'task-title', 'task-status', 'task-priority', 'task-owner', 'task-notes', 'activity']) {
-        \\  const element = document.getElementById(id);
+        \\const targets = [document.querySelector('#tasks'), ...original.querySelectorAll('input, select'), document.querySelector('#activity')];
+        \\for (const element of targets) {
         \\  panel.querySelector('[data-target="' + element.dataset.nodeId + '"]').click();
         \\  assert.equal(document.querySelector('[data-inspected]'), element);
         \\}
@@ -439,22 +645,23 @@ test "browser workspace: inspect real elements before editing and run workspace 
         \\assert.ok(!panel.textContent.includes(initialName));
         \\next.click();
         \\assert.equal(selected(), following);
-        \\assert.ok(panel.querySelector('[data-op="V"]'));
+        \\assert.ok(panel.querySelector('[data-op="A"]'));
         \\move.click();
         \\assert.equal(following.nextElementSibling, original);
         \\assert.ok(panel.querySelector('[data-op="M"]'));
         \\edit.click();
-        \\assert.equal(document.activeElement, title);
-        \\assert.equal(title.selectionEnd - title.selectionStart, title.value.length);
+        \\const nextTitle = following.querySelector('.task-title');
+        \\assert.equal(document.activeElement, nextTitle);
+        \\assert.equal(nextTitle.selectionEnd - nextTitle.selectionStart, nextTitle.value.length);
         \\const query = document.querySelector('input[type=search]');
         \\query.value = 'No matching task';
         \\query.dispatchEvent(new Event('input', {bubbles:true}));
         \\assert.ok(next.disabled && move.disabled);
         \\document.querySelector('.empty-state button').click();
         \\assert.ok(!next.disabled && !move.disabled);
-        \\for (let i = 0; i < 7; i++) document.querySelector('.detail-actions .danger').click();
+        \\for (let i = 0; i < 7; i++) selected().querySelector('[data-delete]').click();
         \\assert.ok(next.disabled && move.disabled && !edit.disabled);
-        \\document.querySelector('.detail-actions .danger').click();
+        \\selected().querySelector('[data-delete]').click();
         \\assert.ok(next.disabled && move.disabled && edit.disabled);
     );
 }
@@ -463,8 +670,7 @@ test "browser workspace: inspector follows retained controls and rows without ex
     var guard = try Harness.getSession(std.testing.allocator, std.testing.io);
     defer guard.deinit();
     try guard.session.setDeviceMetrics(1366, 900);
-    try guard.goto("/web/index.html");
-    try guard.session.waitForFunction("window.workspace", 5000);
+    try openWorkspace(&guard);
     try guard.evalCheck(
         \\const toggle = document.querySelector('[data-inspector-toggle]');
         \\const panel = document.querySelector('#dom-inspector');
@@ -482,30 +688,29 @@ test "browser workspace: inspector follows retained controls and rows without ex
         \\assert.match(panel.querySelector('[data-inspector-summary]').textContent, /0 commands/);
         \\const row = document.querySelector('#tasks tr[data-selected="true"]');
         \\const previous = row.previousElementSibling;
-        \\const label = row.querySelector('.task-title > span');
-        \\const title = document.querySelector('#task-title');
+        \\const title = row.querySelector('.task-title');
         \\title.focus({ preventScroll: true });
         \\title.value = 'Private draft <&> 🧭';
         \\title.setSelectionRange(4, 4);
-        \\title.dispatchEvent(new Event('input', { bubbles: true }));
+        \\title.dispatchEvent(new Event('change', { bubbles: true }));
         \\await frame();
-        \\assert.equal(document.querySelector('#task-title'), title);
+        \\assert.equal(document.querySelector('tr[data-selected=true] .task-title'), title);
         \\assert.equal(document.activeElement, title);
         \\assert.equal(title.selectionStart, 4);
         \\assert.equal(title.selectionEnd, 4);
-        \\assert.equal(label.textContent, title.value);
-        \\assert.ok(command('T', label) && command('V', title), 'Missing title targets');
+        \\assert.ok(document.querySelector('#activity').textContent.includes(title.value));
+        \\assert.ok(command('V', title), 'Missing title target');
         \\assert.match(panel.querySelector('[data-inspector-summary]').textContent, /\d+\D+\d+/);
         \\assert.ok(!panel.outerHTML.includes('Private draft'));
-        \\assert.ok(label.hasAttribute('data-inspected') && title.hasAttribute('data-inspected'));
-        \\command('T', label).click();
+        \\assert.ok(title.hasAttribute('data-inspected'));
+        \\command('V', title).click();
         \\assert.equal(highlighted().length, 1);
-        \\assert.equal(highlighted()[0], label);
+        \\assert.equal(highlighted()[0], title);
         \\pause.click();
         \\assert.equal(pause.getAttribute('aria-pressed'), 'true');
         \\assert.equal(highlighted().length, 0);
         \\const frozen = list.textContent;
-        \\document.querySelector('[title="Move task up"]').click();
+        \\row.querySelector('[data-move=up]').click();
         \\await frame();
         \\assert.ok(row.isConnected && row.nextElementSibling === previous);
         \\assert.equal(list.textContent, frozen);
@@ -521,7 +726,7 @@ test "browser workspace: inspector follows retained controls and rows without ex
         \\toggle.click();
         \\await frame();
         \\assert.ok(highlighted().length > 0);
-        \\document.querySelector('.detail-actions .danger').click();
+        \\row.querySelector('[data-delete]').click();
         \\assert.ok(!row.isConnected && command('D', row).disabled);
         \\assert.ok(!panel.outerHTML.includes('Private draft'));
         \\window.workspace.dispose();
@@ -533,41 +738,40 @@ test "browser workspace: narrow inspector handles long reports, pause and keyboa
     var guard = try Harness.getSession(std.testing.allocator, std.testing.io);
     defer guard.deinit();
     try guard.session.setDeviceMetrics(320, 568);
-    try guard.goto("/web/index.html");
-    try guard.session.waitForFunction("window.workspace", 5000);
+    try openWorkspace(&guard);
     try guard.evalCheck(
         \\const panel = document.querySelector('#dom-inspector');
         \\const pause = panel.querySelector('[data-inspector-pause]');
         \\const close = panel.querySelector('[data-inspector-close]');
         \\document.querySelector('[data-inspector-toggle]').click();
-        \\const add = document.querySelector('#tasks .panel-heading button');
+        \\const add = document.querySelector('[data-add-task]');
         \\for (let i = 0; i < 16; i++) add.click();
-        \\document.querySelector('[title="Move task up"]').click();
+        \\const search = document.querySelector('input[type=search]');
+        \\search.value = 'No matching task';
+        \\search.dispatchEvent(new Event('input', {bubbles:true}));
         \\assert.equal(panel.querySelectorAll('[data-op]').length, 24);
         \\assert.match(panel.querySelector('[data-inspector-hint]').textContent, /First 24 shown/);
         \\pause.click();
         \\assert.equal(close.getBoundingClientRect().top, pause.getBoundingClientRect().top);
         \\assert.ok(panel.scrollWidth <= panel.clientWidth && document.documentElement.scrollWidth <= innerWidth);
         \\assert.ok(panel.scrollHeight > panel.clientHeight);
-        \\const title = document.querySelector('#task-title');
-        \\title.focus();
-        \\title.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+        \\close.focus();
+        \\close.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
         \\assert.ok(panel.hidden);
-        \\assert.equal(document.activeElement, title);
+        \\assert.equal(document.activeElement, document.querySelector('[data-inspector-toggle]'));
     );
 }
 
 test "browser workspace: unavailable inspector data never invalidates a workspace render" {
     var guard = try Harness.getSession(std.testing.allocator, std.testing.io);
     defer guard.deinit();
-    try guard.goto("/web/index.html");
-    try guard.session.waitForFunction("window.workspace", 5000);
+    try openWorkspace(&guard);
     try guard.evalCheck(
         \\window.workspace.dispose();
         \\const {connectInspector} = await import('/web/workspace-inspector.js');
         \\const root = document.querySelector('#app');
         \\const panel = document.querySelector('#dom-inspector');
-        \\const title = root.querySelector('#task-title');
+        \\const title = root.querySelector('tr[data-selected=true] .task-title');
         \\const controller = new AbortController();
         \\const memory = new WebAssembly.Memory({initial: 1});
         \\let length = 0;
@@ -585,7 +789,7 @@ test "browser workspace: unavailable inspector data never invalidates a workspac
         \\  afterRender();
         \\  assert.match(status.textContent, /unavailable/);
         \\  assert.ok(!panel.outerHTML.includes('secret'));
-        \\  assert.equal(root.querySelector('#task-title'), title);
+        \\  assert.equal(root.querySelector('tr[data-selected=true] .task-title'), title);
         \\}
         \\controller.abort();
         \\assert.ok(panel.hidden && !root.querySelector('[data-inspected]'));
@@ -608,7 +812,7 @@ test "browser workspace: artifact reports bounded memory and patch work" {
         \\
         \\const decoder = new TextDecoder();
         \\const read = length => decoder.decode(new Uint8Array(wasm.memory.buffer, wasm.getRenderBuffer(), length));
-        \\const length = wasm.dispatch(6, 0);
+        \\const length = wasm.dispatch(6, 3);
         \\const patch = read(length);
         \\assert.match(patch, /^M\t/m);
         \\assert.ok(!/^[HJ]\t/m.test(patch));

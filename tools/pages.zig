@@ -79,32 +79,50 @@ const Header = struct {
 };
 
 fn workspace(page: *J.Page, header: *Header) !void {
-    try page.wait("!!window.workspace && !!document.querySelector('#task-title')");
+    const selected_name = "tr[data-selected=true] .task-title";
+    try page.wait("!!window.workspace && !!document.querySelector('" ++ selected_name ++ "')");
     try header.check(page);
     try page.css("[data-inspector-toggle]").pressEnter();
     try page.wait("document.querySelector('#dom-inspector')?.checkVisibility()");
     try page.wait(
-        \\document.querySelectorAll('#dom-inspector [data-target]').length >= 7 &&
+        \\['title','status','priority','owner'].every(field => {
+        \\  const input = document.querySelector('tr[data-selected=true] [data-field=' + field + ']');
+        \\  return input && document.querySelector('#dom-inspector [data-target="' + input.dataset.nodeId + '"]');
+        \\}) &&
         \\!document.querySelector('#dom-inspector [data-op]')
     );
     try page.css("[data-inspector-next]").click();
-    try page.wait("!!document.querySelector('#dom-inspector [data-op=V]')");
+    try page.wait("!!document.querySelector('tr[data-task=\"4\"][data-selected=true]') && !!document.querySelector('#dom-inspector [data-op=A]')");
+    _ = try page.eval("window.originalInput = document.querySelector('" ++ selected_name ++ "'); void 0");
     try page.css("[data-inspector-move]").click();
     try page.wait("!!document.querySelector('#dom-inspector [data-op=M]')");
     try page.css("[data-inspector-edit]").click();
-    try page.wait("document.activeElement === document.querySelector('#task-title')");
-    _ = try page.eval("window.originalInput = document.querySelector('#task-title'); void 0");
-    try page.css("#task-title").fill("Check retained input");
+    try page.wait("document.activeElement === window.originalInput");
+    try page.css(selected_name).fill("Check retained input");
+    try page.css(selected_name).pressEnter();
     try page.wait(
-        \\document.activeElement === window.originalInput &&
-        \\document.querySelector('#task-title') === window.originalInput &&
-        \\document.querySelector('#tasks tbody').innerText.includes('Check retained input') &&
+        \\document.querySelector('tr[data-selected=true] .task-title') === window.originalInput &&
+        \\originalInput.value === 'Check retained input' &&
+        \\document.querySelector('#activity').textContent.includes('Check retained input') &&
         \\!!document.querySelector('#dom-inspector [data-op="V"][data-target="' + originalInput.dataset.nodeId + '"]') &&
         \\!document.querySelector('#dom-inspector').textContent.includes('Check retained input')
     );
     try header.check(page);
     try page.css("[data-inspector-close]").click();
     try page.wait("document.querySelector('#dom-inspector').hidden && !document.querySelector('#app [data-inspected]')");
+    try page.css("[data-how-toggle]").click();
+    try page.wait("document.querySelector('#how').checkVisibility()");
+    try page.css("[data-guide=edit]").click();
+    try page.wait("document.activeElement === window.originalInput && document.querySelector('#dom-inspector').checkVisibility()");
+    try page.css("[data-guide=move]").click();
+    try page.wait("!!document.querySelector('#dom-inspector [data-op=M]')");
+    try page.css("[data-guide=filter]").click();
+    try page.wait("document.querySelectorAll('tr[data-task]').length === 3 && !!document.querySelector('#dom-inspector [data-op=D]')");
+    try page.css("[data-guide=filter]").click();
+    try page.wait("document.querySelectorAll('tr[data-task]').length === 8 && !!document.querySelector('#dom-inspector [data-op=J]')");
+    try page.css("[data-inspector-close]").click();
+    try page.css("[data-how-toggle]").click();
+    try page.wait("document.querySelector('#how').hidden && document.querySelector('#dom-inspector').hidden");
     try page.css("[aria-label='Increase font size']").click();
     try page.wait("document.querySelector('[aria-label=\"Font size\"]').textContent === '110%'");
     const theme = J.str(try page.eval("document.documentElement.dataset.theme"));
@@ -112,7 +130,7 @@ fn workspace(page: *J.Page, header: *Header) !void {
     try page.wait(try page.a.print("document.documentElement.dataset.theme !== {s}", .{try J.json(page.a, theme)}));
     header.theme = J.str(try page.eval("document.documentElement.dataset.theme"));
     try page.reload();
-    try page.wait("document.querySelector('#task-title')?.value === 'Check retained input'");
+    try page.wait("document.querySelector('" ++ selected_name ++ "')?.value === 'Check retained input'");
     try page.wait("document.querySelector('[aria-label=\"Font size\"]').textContent === '110%'");
     try header.check(page);
 }
@@ -183,5 +201,5 @@ pub fn main(init: std.process.Init) !void {
         if (!std.mem.eql(u8, J.str(found), sha)) return error.DeploymentRevisionMismatch;
     }
     try examples(page, base);
-    std.debug.print("PASS: workspace, DOM inspector, stable navigation at {any}px, basics, charts, diagrams, downloads and shared startup ({s})\n", .{ Header.widths, browser.version });
+    std.debug.print("PASS: inline workspace, walkthrough, DOM inspector, stable navigation at {any}px, basics, charts, diagrams, downloads and shared startup ({s})\n", .{ Header.widths, browser.version });
 }

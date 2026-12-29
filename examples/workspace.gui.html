@@ -22,8 +22,6 @@
         <span class="live-dot"></span>
         Interactive demo
       </div>
-      <p>A small workspace.<br>Powered by zg-gui.</p>
-      <a href="#how">See how it works <span aria-hidden="true">↗</span></a>
       <a href="basics.html">Explore the basics <span aria-hidden="true">↗</span></a>
     </div>
     <div class="profile">
@@ -36,21 +34,9 @@
   </aside>
   <div class="workspace-body">
     <main id="main">
-      <section class="project-header" id="overview" aria-labelledby="project-title">
-        <div>
-          <p class="eyebrow">A ZG-GUI INTERACTIVE DEMO</p>
-          <div class="title-line">
-            <h1 id="project-title">Website refresh</h1>
-            <span class="project-status"><span class="live-dot"></span>In motion</span>
-          </div>
-          <p class="project-description">
-            Try editing a task, changing its status, or reordering it. Zig updates the page while keeping your other controls in place.
-          </p>
-        </div>
-        <div class="project-tools">
-          <button type="button" class="button secondary inspector-toggle" data-inspector-toggle="true" aria-expanded="false" aria-controls="dom-inspector">
-            <span aria-hidden="true">&lt;/&gt;</span> DOM inspector
-          </button>
+      <section class="hero project-header" id="overview" aria-labelledby="project-title">
+        <div class="title-line">
+          <h1 id="project-title">Website refresh</h1>
           <div class="font-size-controls" role="group" aria-label="Workspace text size">
             <button class="icon-button" :on-click="$actions.font_decrease" disabled="$font_decrease_disabled" aria-label="Decrease font size" title="Decrease font size">
               A−
@@ -60,15 +46,32 @@
               A+
             </button>
           </div>
-          <div class="project-people">
-            <div class="avatar-stack" aria-label="Alex Kim, Jules Lee, and Morgan Reed">
-              <span class="avatar avatar-indigo">AK</span>
-              <span class="avatar avatar-peach">JL</span>
-              <span class="avatar avatar-sage">MR</span>
-            </div>
-            <span>Small team. Shared direction.</span>
-          </div>
         </div>
+        <div class="workspace-tools">
+          <button type="button" class="button secondary inspector-toggle" data-inspector-toggle="true" aria-expanded="false" aria-controls="dom-inspector">
+            <span aria-hidden="true">&lt;/&gt;</span> DOM inspector
+          </button>
+          <button type="button" class="button secondary" data-how-toggle="true" aria-expanded="false" aria-controls="how">How it works</button>
+          <a class="button secondary" href="source.html">View source <span aria-hidden="true">↗</span></a>
+        </div>
+      </section>
+      <section id="how" class="how-panel panel" aria-labelledby="how-title" hidden>
+        <h2 id="how-title">Watch Zig update the page</h2>
+        <div class="how-actions">
+          <button type="button" data-guide="edit">
+            <strong>1. Edit a name</strong>
+            <span>Type a new name and press Enter. Look for Set value in the inspector.</span>
+          </button>
+          <button type="button" data-guide="move">
+            <strong>2. Move a row</strong>
+            <span>Follow the Move command. The same row keeps its notes and controls.</span>
+          </button>
+          <button type="button" data-guide="filter">
+            <strong>3. Filter tasks</strong>
+            <span>Watch rows disappear. Click again to bring them back with their data.</span>
+          </button>
+        </div>
+        <p role="status" data-guide-status="true">Each step uses your current tasks and opens the DOM inspector.</p>
       </section>
       <section class="metrics" aria-label="Project overview">
         <template :component="metric" :view="$metric_progress" :ref="progress"></template>
@@ -76,13 +79,13 @@
         <template :component="metric" :view="$metric_planned" :ref="planned"></template>
       </section>
       <div class="work-grid">
-        <section class="task-panel panel" id="tasks" data-inspect-label="Task list" aria-labelledby="task-heading">
+        <section class="task-panel panel" id="tasks" data-select-action="$select_action" data-drop-kind="$drop_kind" data-inspect-label="Task list" aria-labelledby="task-heading">
           <div class="panel-heading">
             <div class="heading-group">
               <h2 id="task-heading">Project tasks</h2>
               <span class="count-badge" :text="$total"></span>
             </div>
-            <button class="button primary" :ref="add_task" :on-click="$actions.add" disabled="$add_disabled"><span aria-hidden="true">＋</span> Add task </button>
+            <button class="button primary" data-add-task :on-click="$actions.add" disabled="$add_disabled"><span aria-hidden="true">＋</span> Add task </button>
           </div>
           <div class="task-filters" aria-label="Task status filters">
             <button aria-pressed="$all_active" :on-click="$actions.filter" data-value="0"> All tasks </button>
@@ -109,38 +112,77 @@
               <thead>
                 <tr>
                   <th scope="col" class="task-name-col">Task name</th>
-                  <th scope="col">Status</th>
-                  <th scope="col">Priority</th>
+                  <th scope="col" class="status-col">Status</th>
+                  <th scope="col" class="priority-col">Priority</th>
                   <th scope="col" class="owner-col">Owner</th>
+                  <th scope="col" class="actions-col">Actions</th>
                 </tr>
               </thead>
               <tbody :loop="$rows" :key="id" :limit="24">
-                <tr :on-click="$actions.select" data-value="$item.id" data-task="$item.id" data-selected="$item.selected" data-status="$item.status">
-                  <td>
+                <tr data-task="$item.id" data-selected="$item.selected" data-status="$item.status">
+                  <td class="task-name-col">
                     <div class="task-cell">
+                      <button class="task-grip" data-drag draggable="$item.draggable" disabled="$item.move_disabled" title="$item.move_hint" aria-label="$item.move_hint">⠿</button>
                       <button class="task-check" :on-click="$actions.complete" data-value="$item.id" aria-label="$item.toggle_label" aria-pressed="$item.done">
                         <svg class="icon" aria-hidden="true"><use href="workspace-icons.svg#check"></use></svg>
                       </button>
-                      <button class="task-title" :on-click="$actions.select" data-value="$item.id" aria-pressed="$item.selected">
-                        <span :text="$item.title"></span>
+                      <div class="task-name">
+                        <input class="task-title" aria-label="Task name" data-inspect-label="Name" data-field="title" data-edit-kind="$item.title_kind" maxlength="48" required pattern=".*\S.*" title="Enter a task name" placeholder="Task name" :value="$item.title">
                         <small :text="$item.code"></small>
-                      </button>
+                      </div>
                     </div>
                   </td>
-                  <td>
-                    <span class="status-badge" data-status="$item.status">
+                  <td class="status-col">
+                    <label class="status-badge" data-status="$item.status">
                       <span class="status-dot"></span>
-                      <span :text="$item.status_label"></span>
-                    </span>
+                      <select aria-label="Status" data-inspect-label="Status" data-field="status" data-edit-kind="$item.status_kind" :value="$item.status">
+                        <option value="planned">To do</option>
+                        <option value="active">In progress</option>
+                        <option value="done">Done</option>
+                      </select>
+                    </label>
                   </td>
-                  <td>
-                    <span class="priority" data-priority="$item.priority">
+                  <td class="priority-col">
+                    <label class="priority" data-priority="$item.priority">
                       <svg class="icon" aria-hidden="true"><use href="workspace-icons.svg#flag"></use></svg>
-                      <span :text="$item.priority_label"></span>
-                    </span>
+                      <select aria-label="Priority" data-inspect-label="Priority" data-field="priority" data-edit-kind="$item.priority_kind" :value="$item.priority">
+                        <option value="high">High</option>
+                        <option value="medium">Medium</option>
+                        <option value="low">Low</option>
+                      </select>
+                    </label>
                   </td>
                   <td class="owner-col">
-                    <span class="avatar avatar-small" title="$item.owner" aria-label="$item.owner" :text="$item.initials"></span>
+                    <label class="owner-picker" title="$item.owner">
+                      <span class="avatar avatar-small" aria-hidden="true" :text="$item.initials"></span>
+                      <select aria-label="Assignee" data-inspect-label="Assignee" data-field="owner" data-edit-kind="$item.owner_kind" :value="$item.owner_value">
+                        <option value="0">Alex Kim</option>
+                        <option value="1">Jules Lee</option>
+                        <option value="2">Morgan Reed</option>
+                      </select>
+                    </label>
+                  </td>
+                  <td class="actions-col">
+                    <div class="task-actions">
+                      <button class="icon-button" data-notes-toggle aria-expanded="false">Notes</button>
+                      <details class="task-menu">
+                        <summary aria-label="Task actions" title="Task actions">⋯</summary>
+                        <div>
+                          <button data-move="up" :on-click="$actions.up" data-value="$item.id" disabled="$item.up_disabled" title="$item.move_hint">
+                            <svg class="icon" aria-hidden="true"><use href="workspace-icons.svg#arrow-up"></use></svg> Move up
+                          </button>
+                          <button data-move="down" :on-click="$actions.down" data-value="$item.id" disabled="$item.down_disabled" title="$item.move_hint">
+                            <svg class="icon" aria-hidden="true"><use href="workspace-icons.svg#arrow-down"></use></svg> Move down
+                          </button>
+                          <button class="danger" data-delete :on-click="$actions.remove" data-value="$item.id">
+                            <svg class="icon" aria-hidden="true"><use href="workspace-icons.svg#trash"></use></svg> Delete task
+                          </button>
+                        </div>
+                      </details>
+                    </div>
+                  </td>
+                  <td class="notes-cell" colspan="5" hidden>
+                    <textarea aria-label="Notes" data-inspect-label="Notes" data-field="notes" data-edit-kind="$item.notes_kind" rows="3" maxlength="256" placeholder="Add notes…" :value="$item.notes"></textarea>
                   </td>
                 </tr>
               </tbody>
@@ -154,74 +196,17 @@
           </div>
           <div class="table-footer">
             <span :text="$row_count"></span>
-            <a class="source-link" href="source.html">See how task updates work →</a>
+            <p class="save-hint">
+              <span class="live-dot"></span>
+              <span data-save-status role="status">Saving workspace…</span>
+            </p>
           </div>
         </section>
-        <aside class="detail-panel panel" aria-label="Task details">
-          <div class="detail-top">
-            <h2>Task details</h2>
-            <button class="button secondary back-to-tasks" data-back-to-tasks="true"> Back to tasks </button>
-          </div>
-          <div class="detail-empty" :visible="$no_selection">
-            <h2>A fresh start</h2>
-            <p>Add a task to start shaping your project.</p>
-            <button class="button primary" :on-click="$actions.add">Add your first task</button>
-          </div>
-          <div :visible="$has_selection">
-            <div class="detail-code" :text="$selected_code"></div>
-            <label class="field-label" for="task-title">Task name</label>
-            <input class="title-input" :ref="detail_title" id="task-title" data-inspect-label="Name" maxlength="48" placeholder="Give this task a name" :value="$selected_title" :input="$inputs.title">
-            <div class="detail-divider"></div>
-            <div class="detail-property">
-              <label for="task-status"><span class="property-dot"></span>Status</label>
-              <select id="task-status" data-inspect-label="Status" :value="$selected_status" :input="$inputs.status">
-                <option value="planned">To do</option>
-                <option value="active">In progress</option>
-                <option value="done">Done</option>
-              </select>
-            </div>
-            <div class="detail-property">
-              <label for="task-priority"><svg class="icon" aria-hidden="true"><use href="workspace-icons.svg#flag"></use></svg> Priority </label>
-              <select id="task-priority" data-inspect-label="Priority" :value="$selected_priority" :input="$inputs.priority">
-                <option value="high">High</option>
-                <option value="medium">Medium</option>
-                <option value="low">Low</option>
-              </select>
-            </div>
-            <div class="detail-property">
-              <label for="task-owner"><svg class="icon" aria-hidden="true"><use href="workspace-icons.svg#user"></use></svg> Assignee </label>
-              <select id="task-owner" data-inspect-label="Assignee" :value="$selected_owner_value" :input="$inputs.owner">
-                <option value="0">Alex Kim</option>
-                <option value="1">Jules Lee</option>
-                <option value="2">Morgan Reed</option>
-              </select>
-            </div>
-            <div class="detail-divider"></div>
-            <label class="notes-label" for="task-notes"> Notes <svg class="icon" aria-hidden="true"><use href="workspace-icons.svg#edit"></use></svg></label>
-            <textarea id="task-notes" data-inspect-label="Notes" rows="7" maxlength="256" placeholder="A little context goes a long way…" :value="$selected_notes" :input="$inputs.notes"></textarea>
-            <div class="detail-actions">
-              <div>
-                <button class="icon-button" data-move="up" title="Move task up" aria-label="Move task up" :on-click="$actions.up" disabled="$up_disabled">
-                  <svg class="icon" aria-hidden="true"><use href="workspace-icons.svg#arrow-up"></use></svg>
-                </button>
-                <button class="icon-button" data-move="down" title="Move task down" aria-label="Move task down" :on-click="$actions.down" disabled="$down_disabled">
-                  <svg class="icon" aria-hidden="true"><use href="workspace-icons.svg#arrow-down"></use></svg>
-                </button>
-              </div>
-              <button class="button danger" :on-click="$actions.remove"><svg class="icon" aria-hidden="true"><use href="workspace-icons.svg#trash"></use></svg> Delete task </button>
-            </div>
-          </div>
-          <p class="save-hint">
-            <span class="live-dot"></span>
-            <span data-save-status role="status">Saving workspace…</span>
-          </p>
-        </aside>
       </div>
       <div class="bottom-grid">
         <section class="activity-panel panel" id="activity" data-inspect-label="Activity" aria-labelledby="activity-title">
           <div class="panel-heading">
-            <h2 id="activity-title">A little forward motion</h2>
-            <span class="subtle">Recent activity</span>
+            <h2 id="activity-title">Recent activity</h2>
           </div>
           <ol class="activity-list" :loop="$activity" :key="id" :limit="5">
             <li>
@@ -235,38 +220,14 @@
           </ol>
         </section>
         <section class="demo-card">
-          <span class="demo-card-label">YOUR SPACE TO EXPLORE</span>
-          <h2>Try the next interaction.</h2>
-          <p>Write a note, then move the task up or down. Its details stay intact. Reset restores the sample tasks. </p>
+          <h2>Start over</h2>
+          <p>Reset restores the sample tasks and activity. Your theme and text size stay the same.</p>
           <div class="demo-card-bottom">
             <span>No account or backend.</span>
             <button class="button secondary" :on-click="$actions.reset"><svg class="icon" aria-hidden="true"><use href="workspace-icons.svg#reset"></use></svg> Reset demo </button>
           </div>
         </section>
       </div>
-      <details class="how-it-works panel" id="how">
-        <summary>
-          <span><span class="code-mark" aria-hidden="true">&lt;/&gt;</span> Small updates. Steady controls. </span>
-          <span class="summary-hint">How this demo works <span aria-hidden="true">＋</span></span>
-        </summary>
-        <div class="how-content">
-          <div>
-            <h3>01 · State in Zig</h3>
-            <p>Tasks, filters, and derived progress live in a bounded Zig model. This sample holds up to 24 tasks. </p>
-          </div>
-          <div>
-            <h3>02 · Compiled templates</h3>
-            <p>HTML-like templates become typed projections at build time. The summary cards share one component. </p>
-          </div>
-          <div>
-            <h3>03 · A small browser host</h3>
-            <p>
-              Typed patches update individual values and move existing rows. Reordering keeps DOM objects and input focus intact.
-            </p>
-          </div>
-          <a href="source.html">Read the source walkthrough <span aria-hidden="true">↗</span></a>
-        </div>
-      </details>
       <footer class="page-footer">
         <span> Built with <strong>zg-gui</strong><span class="footer-separator">·</span> Zig + WebAssembly </span>
         <span role="status" aria-live="polite" :text="$notice"></span>
