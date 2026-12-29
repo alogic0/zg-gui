@@ -23,6 +23,9 @@ pub fn build(b: *std.Build) void {
     const optimize = b.standardOptimizeOption(.{});
     const diagrams_enabled = b.option(bool, "diagrams", "Build the optional diagram example and checks") orelse false;
     const browser_filter = b.option([]const u8, "browser-filter", "Run browser tests whose names contain this text");
+    // The first configuration pass can return early to fetch zig-cdp.
+    // Register this option before that pass validates command-line flags.
+    const browser_path = b.option([]const u8, "test-browser-path", "Chrome or Chromium executable for all CDP tests");
     const tokenizer = b.dependency("zig_html_tokenizer", .{ .target = b.graph.host, .optimize = .safe });
     const compiler_imports = templateImports(tokenizer);
     inline for (.{ "LICENSE", "NOTICE" }) |file| {
@@ -457,7 +460,7 @@ pub fn build(b: *std.Build) void {
 
     const browser_options = b.addOptions();
     browser_options.addOption(bool, "diagrams", diagrams_enabled);
-    browser_options.addOption(?[]const u8, "executable", b.option([]const u8, "test-browser-path", "Chrome or Chromium executable for all CDP tests"));
+    browser_options.addOption(?[]const u8, "executable", browser_path);
     const browser_imports = [_]std.Build.Module.Import{
         .{ .name = "cdp", .module = cdp },
         .{ .name = "browser_options", .module = browser_options.createModule() },
