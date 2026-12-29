@@ -304,53 +304,149 @@ export function createDomHost({ root, onStructure = () => {}, onPatch = () => {}
   }
 
   const flipFirst = new Map();
+  const motions = new Map();
+  const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)');
+  // Numeric tags mirror gui.browser.Motion.
+  const motionEvents = ['layout','frame','remove','reuse','end','cancel','capture'];
+  const motionPhases = ['idle','invert','playing','exiting','entering'];
+  const motionCommands = ['ignore','invert','play','remove','exit','enter','release'];
+
+  function motion(target, event, token, first, last) {
+    const old = motions.get(target);
+    const named = event === 'remove' || event === 'reuse';
+    const name = named && target.getAttribute('data-exit-transition');
+    const timeout = named && target.getAttribute('data-exit-timeout');
+    const validName = name && !/[\t\n\f\r ]/.test(name);
+    const owned = !disposed && target.isConnected && root.contains(target);
+    const stale = token !== undefined && token !== old;
+    const flags = +!!reduced?.matches | !!validName << 1 | owned << 2 | stale << 3;
+    const pointer = api.motion(motionEvents.indexOf(event), motionPhases.indexOf(old?.phase ?? 'idle'),
+      flags, /^\d+$/.test(timeout) ? Number(timeout) : NaN, first?.left, first?.top, last?.left, last?.top);
+    const [code, delay, dx, dy] = new Float64Array(api.memory.buffer, pointer, 4);
+    const op = motionCommands[code];
+    if (!op || !Number.isInteger(delay) || delay < 0 || delay > 0x7fffffff ||
+        !Number.isFinite(dx) || !Number.isFinite(dy)) throw new Error('Invalid motion result');
+    if (op === 'ignore') return;
+    if (op === 'play') {
+      old.phase = 'playing';
+      old.frame = null;
+      target.style.transition = `transform ${delay}ms cubic-bezier(0.2, 0, 0, 1)`;
+      target.style.transform = old.transform;
+      target.addEventListener('transitionend', old.end);
+      return;
+    }
+
+    if (old) {
+      motions.delete(target);
+      window.clearTimeout(old.timer);
+      if (old.frame != null) window.cancelAnimationFrame(old.frame);
+      target.removeEventListener('transitionend', old.end);
+      target.removeEventListener('animationend', old.end);
+      old.restore();
+    }
+    if (op === 'release') return;
+    if (op === 'remove') {
+      const parent = target.parentElement;
+      cancelMotions(target);
+      nodes.forget(target);
+      target.remove();
+      applySelectValues(parent);
+      return;
+    }
+
+    const record = {};
+    record.end = e => {
+      if (e && (e.target !== target || (record.phase === 'playing' && e.propertyName !== 'transform'))) return;
+      motion(target, 'end', record);
+    };
+    if (op === 'invert') {
+      const { transition, transform } = target.style;
+      record.phase = 'invert';
+      record.transform = transform;
+      record.restore = () => {
+        target.style.transition = 'none';
+        target.style.transform = transform;
+        target.style.transition = transition;
+      };
+      target.style.transition = 'none';
+      target.style.transform = `translate(${dx}px, ${dy}px) ${transform === 'none' ? '' : transform}`;
+      record.frame = window.requestAnimationFrame(() => motion(target, 'frame', record));
+    } else {
+      record.phase = op === 'exit' ? 'exiting' : 'entering';
+      const hidden = target.getAttribute('aria-hidden'), pointerEvents = target.style.pointerEvents;
+      const classes = [`zg-${op}`, `${name}-${op}`];
+      const active = classes.map(c => c + '-active');
+      record.restore = () => {
+        target.classList.remove(...classes, ...active);
+        if (op === 'exit') {
+          target.style.pointerEvents = pointerEvents;
+          assign(target, 'aria-hidden', hidden);
+        }
+      };
+      if (op === 'exit') {
+        target.style.pointerEvents = 'none';
+        target.setAttribute('aria-hidden', 'true');
+      }
+      target.classList.add(...classes);
+      void target.offsetWidth;
+      target.classList.add(...active);
+      target.addEventListener('transitionend', record.end);
+      target.addEventListener('animationend', record.end);
+    }
+    record.timer = window.setTimeout(record.end, delay);
+    motions.set(target, record);
+  }
+
+  function cancelMotions(scope, childrenOnly = false) {
+    for (const el of motions.keys()) {
+      if ((!childrenOnly || scope !== el) && (scope === root || scope.contains(el))) motion(el, 'cancel');
+    }
+    if (scope === root) flipFirst.clear();
+  }
+
+  function reuseExiting(parent, child) {
+    const id = child.getAttribute('data-node-id');
+    if (!id) return false;
+    for (const [el, record] of motions) {
+      if (record.phase !== 'exiting' || el.getAttribute('data-node-id') !== id ||
+          !el.isConnected || !root.contains(el)) continue;
+      // Keep the live element at the appended position, including its draft.
+      const focused = el.contains(document.activeElement) ? document.activeElement : null;
+      if (el.nextElementSibling !== child) {
+        if (parent.moveBefore) parent.moveBefore(el, child);
+        else child.before(el);
+      }
+      child.remove();
+      motion(el, 'reuse', record);
+      applyIslandHydration(el);
+      if (focused && document.activeElement !== focused) focused.focus({ preventScroll: true });
+      return true;
+    }
+    return false;
+  }
+
   function captureFlipFirst() {
-    if (layoutElements.size === 0) return;
+    flipFirst.clear();
     for (const el of layoutElements) {
-      if (!el.isConnected) {
+      if (!el.isConnected || !root.contains(el)) {
         layoutElements.delete(el);
         continue;
       }
       const id = el.getAttribute('data-layout-id');
-      if (id) {
-        const rect = el.getBoundingClientRect();
-        flipFirst.set(id, { left: rect.left, top: rect.top });
-      }
+      if (id) flipFirst.set(id, el.getBoundingClientRect());
+      if (motions.has(el)) motion(el, 'capture');
     }
   }
 
   function playFlipTransitions() {
     if (flipFirst.size === 0) return;
-    if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
-      flipFirst.clear();
-      return;
-    }
     for (const el of layoutElements) {
-      if (!el.isConnected) {
+      if (!el.isConnected || !root.contains(el)) {
         layoutElements.delete(el);
         continue;
       }
-      const id = el.getAttribute('data-layout-id');
-      const first = flipFirst.get(id);
-      if (!first) continue;
-      const last = el.getBoundingClientRect();
-      const dx = first.left - last.left;
-      const dy = first.top - last.top;
-      if (dx !== 0 || dy !== 0) {
-        el.style.transform = `translate(${dx}px, ${dy}px)`;
-        el.style.transition = 'none';
-        window.requestAnimationFrame(() => {
-          el.style.transition = 'transform 200ms cubic-bezier(0.2, 0, 0, 1)';
-          el.style.transform = '';
-          const onEnd = (e) => {
-            if (e.target === el) {
-              el.style.transition = '';
-              el.removeEventListener('transitionend', onEnd);
-            }
-          };
-          el.addEventListener('transitionend', onEnd);
-        });
-      }
+      const first = flipFirst.get(el.getAttribute('data-layout-id'));
+      if (first) motion(el, 'layout', undefined, first, el.getBoundingClientRect());
     }
     flipFirst.clear();
   }
@@ -514,6 +610,7 @@ export function createDomHost({ root, onStructure = () => {}, onPatch = () => {}
 
   function hydrate(html) {
     clearOptimistic();
+    cancelMotions(root);
     const hasExistingNodes = root.firstElementChild && root.querySelector('[data-node-id]');
     if (!hasExistingNodes) {
       return initialize(html);
@@ -551,6 +648,7 @@ export function createDomHost({ root, onStructure = () => {}, onPatch = () => {}
       return hydrate(html);
     }
     clearOptimistic();
+    cancelMotions(root);
     releaseIslands(root);
     root.innerHTML = toText(html);
     nodes.rebuild();
@@ -565,71 +663,6 @@ export function createDomHost({ root, onStructure = () => {}, onPatch = () => {}
     registerLayoutElements(root);
     onStructure(root);
     onPatch(root, applyPresentation);
-  }
-
-  const exiting = new Map(); // target -> { id, transitionName, parent, timeoutId, onEnd }
-
-  function abortExit(target) {
-    const info = exiting.get(target);
-    if (!info) return;
-    clearTimeout(info.timeoutId);
-    target.removeEventListener('transitionend', info.onEnd);
-    target.removeEventListener('animationend', info.onEnd);
-    target.classList.remove('zg-exit', 'zg-exit-active', `${info.transitionName}-exit`, `${info.transitionName}-exit-active`);
-    target.style.pointerEvents = '';
-    target.removeAttribute('aria-hidden');
-    exiting.delete(target);
-  }
-
-  function finishExit(target) {
-    const info = exiting.get(target);
-    if (!info) return;
-    clearTimeout(info.timeoutId);
-    target.removeEventListener('transitionend', info.onEnd);
-    target.removeEventListener('animationend', info.onEnd);
-    exiting.delete(target);
-    if (target.parentElement) {
-      nodes.forget(target);
-      target.remove();
-      applySelectValues(info.parent);
-    }
-  }
-
-  function startExit(target, transitionName, parent) {
-    if (exiting.has(target)) return;
-    const timeoutAttr = target.getAttribute("data-exit-timeout");
-    const timeoutMs = timeoutAttr && /^\d+$/.test(timeoutAttr) ? Number(timeoutAttr) : 500;
-
-    target.style.pointerEvents = "none";
-    target.setAttribute("aria-hidden", "true");
-    target.classList.add("zg-exit", `${transitionName}-exit`);
-
-    if (typeof target.offsetWidth === 'number') {
-      void target.offsetWidth;
-    }
-
-    target.classList.add("zg-exit-active", `${transitionName}-exit-active`);
-
-    const onEnd = (event) => {
-      if (event.target === target) {
-        finishExit(target);
-      }
-    };
-
-    const timeoutId = setTimeout(() => {
-      finishExit(target);
-    }, timeoutMs);
-
-    target.addEventListener("transitionend", onEnd);
-    target.addEventListener("animationend", onEnd);
-
-    exiting.set(target, {
-      id: target.getAttribute("data-node-id"),
-      transitionName,
-      parent,
-      timeoutId,
-      onEnd,
-    });
   }
 
   // A secondary projection can publish status and visibility after a commit.
@@ -688,18 +721,8 @@ export function createDomHost({ root, onStructure = () => {}, onPatch = () => {}
       }
       if (operation === "D" && fields.length === 2) {
         if (target === root || !target.parentElement) throw new Error("Zig remove patch needs an owned child subtree");
-        const parent = target.parentElement;
         releaseIslands(target);
-        const transitionName = target.getAttribute("data-exit-transition");
-        const reducedMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches;
-        if (!transitionName || reducedMotion) {
-          abortExit(target);
-          nodes.forget(target);
-          target.remove();
-          applySelectValues(parent);
-          continue;
-        }
-        startExit(target, transitionName, parent);
+        motion(target, 'remove');
         continue;
       }
       if (operation === "C" && fields.length === 3) {
@@ -729,6 +752,7 @@ export function createDomHost({ root, onStructure = () => {}, onPatch = () => {}
           continue;
         }
         if (operation === "T") {
+          if (target.childElementCount) cancelMotions(target, true);
           releaseIslands(target, true);
           nodes.forgetChildren(target);
           target.textContent = localTimeLabel(fragment, { format: target.dataset.textFormat || 'plain' });
@@ -743,32 +767,9 @@ export function createDomHost({ root, onStructure = () => {}, onPatch = () => {}
           let child = last ? last.nextElementSibling : target.firstElementChild;
           while (child) {
             const nextChild = child.nextElementSibling;
-            const childId = child.getAttribute("data-node-id");
-            if (childId) {
-              const exitingTarget = Array.from(exiting.keys()).find(n => n.getAttribute("data-node-id") === childId);
-              if (exitingTarget && exitingTarget !== child) {
-                abortExit(exitingTarget);
-                applyIslandHydration(exitingTarget);
-                const tName = exitingTarget.getAttribute("data-exit-transition");
-                exitingTarget.classList.add("zg-enter", `${tName}-enter`);
-                if (typeof exitingTarget.offsetWidth === 'number') {
-                  void exitingTarget.offsetWidth;
-                }
-                exitingTarget.classList.add("zg-enter-active", `${tName}-enter-active`);
-                const onEnterEnd = (e) => {
-                  if (e.target === exitingTarget) {
-                    exitingTarget.classList.remove("zg-enter", "zg-enter-active", `${tName}-enter`, `${tName}-enter-active`);
-                    exitingTarget.removeEventListener("transitionend", onEnterEnd);
-                    exitingTarget.removeEventListener("animationend", onEnterEnd);
-                  }
-                };
-                exitingTarget.addEventListener("transitionend", onEnterEnd);
-                exitingTarget.addEventListener("animationend", onEnterEnd);
-
-                child.remove();
-                child = nextChild;
-                continue;
-              }
+            if (reuseExiting(target, child)) {
+              child = nextChild;
+              continue;
             }
             nodes.add(child);
             applyDeclaredStyles(child);
@@ -791,11 +792,7 @@ export function createDomHost({ root, onStructure = () => {}, onPatch = () => {}
           || active instanceof window.HTMLTextAreaElement;
         const selectionStart = activeIsTextControl ? active.selectionStart : null;
         const selectionEnd = activeIsTextControl ? active.selectionEnd : null;
-        for (const [exitingNode] of exiting) {
-          if (target.contains(exitingNode)) {
-            abortExit(exitingNode);
-          }
-        }
+        cancelMotions(target, true);
         releaseIslands(target, true);
         nodes.forgetChildren(target);
         target.innerHTML = fragment;
@@ -947,10 +944,9 @@ export function createDomHost({ root, onStructure = () => {}, onPatch = () => {}
       observedElements.clear();
     }
     releaseIslands(root);
-    flipFirst.clear();
     layoutElements.clear();
     clearOptimistic();
-    for (const [node] of exiting) abortExit(node);
+    cancelMotions(root);
     nodes.dispose();
   }
 

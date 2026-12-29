@@ -160,3 +160,18 @@ export fn dateTime(mode: u32, length: u32, year: i32, month: i32, day: i32, hour
 export fn reconcile(kind: u32, event: u32, revision: u32, previous: u32, flags: u32) i32 {
     return gui.browser.Reconcile.fromWire(.{ .kind = kind, .event = event, .revision = revision, .previous = previous, .flags = flags });
 }
+
+var motion_result: [4]f64 = undefined;
+export fn motion(event: u32, phase: u32, flags: u32, timeout: f64, x0: f64, y0: f64, x1: f64, y1: f64) usize {
+    motion_result = gui.browser.Motion.fromWire(.{
+        .event = event,
+        .phase = phase,
+        .flags = flags,
+        .timeout = timeout,
+        .x0 = x0,
+        .y0 = y0,
+        .x1 = x1,
+        .y1 = y1,
+    });
+    return @intFromPtr(&motion_result);
+}

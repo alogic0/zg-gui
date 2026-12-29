@@ -28,6 +28,7 @@
       {"name": "browser", "root": "src/browser.zig"},
       {"name": "browser-keyboard", "root": "src/browser_keyboard.zig"},
       {"name": "browser-dialog", "root": "src/browser_dialog.zig"},
+      {"name": "browser-motion", "root": "src/browser_motion.zig"},
       {"name": "browser-reconcile", "root": "src/browser_reconcile.zig"},
       {"name": "browser-datetime", "root": "src/browser_datetime.zig"},
       {"name": "browser-hydration", "root": "src/browser_hydration.zig"},
