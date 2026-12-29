@@ -32,7 +32,19 @@ try{
   select('removed');const removed=readers.at(-1);input.remove();host.sync();assert.ok(removed.aborted);removed.finish('removed');assert.equal(events.length,5);root.prepend(input);host.sync();
   select('failure');readers.at(-1).onerror();assert.equal(events[5].value,'read_failed');
   window.FileReader=class{constructor(){throw new Error('Unavailable reader');}};select('constructor');assert.equal(events[6].value,'read_failed');window.FileReader=PendingReader;
-  select('dispose');const pending=readers.at(-1);host.dispose();host.dispose();assert.ok(pending.aborted);pending.finish('late');assert.equal(events.length,7);
+  select('cancel');const cancelled=readers.at(-1);
+  input.files=new DataTransfer().files;input.dispatchEvent(new Event('change',{bubbles:true}));
+  cancelled.onerror();cancelled.finish('late');
+  assert.ok(cancelled.aborted);assert.equal(events.length,7);assert.equal(host.stats().readers,0);
+  select('pending');const retained=readers.at(-1);
+  button.dataset.textLimit='0';let rejected=false;
+  try{host.sync();}catch{rejected=true;}finally{button.dataset.textLimit='32';}
+  assert.ok(rejected && !retained.aborted);host.sync();assert.equal(host.stats().readers,1);
+  retained.finish('x'.repeat(33));retained.onerror();
+  assert.equal(events.length,8);assert.deepEqual(events.at(-1),{kind:2,value:'too_large'});
+  select('inert');const inert=readers.at(-1);root.inert=true;host.sync();root.inert=false;
+  assert.ok(inert.aborted);inert.finish('late');assert.equal(events.length,8);
+  select('dispose');const pending=readers.at(-1);host.dispose();host.dispose();assert.ok(pending.aborted);pending.finish('late');assert.equal(events.length,8);
   assert.deepEqual(host.stats(),{disposed:true,controls:0,readers:0,urls:0,listeners:0});
 }finally{window.FileReader=FileReader;}
 // Inspect exact Blob bytes and ownership before the browser download begins.
@@ -44,9 +56,20 @@ try{
   URL.createObjectURL=blob=>{const url=originalCreate.call(URL,blob);created.push({url,blob});return url;};
   URL.revokeObjectURL=url=>{revoked.push(url);originalRevoke.call(URL,url);};
   downloadHost=createFileHost({root,onInput:e=>events.push(e),onError:e=>errors.push(String(e))});downloadHost.sync();
+  button.dispatchEvent(new MouseEvent('click',{bubbles:true,cancelable:true,ctrlKey:true}));
+  assert.equal(downloads.length,0);
+  text.remove();button.click();assert.equal(downloads.length,0);assert.equal(events.at(-1).value,'read_failed');
+  root.insertBefore(text,button);downloadHost.sync();
   text.value='Export ✓\n';button.click();assert.equal(downloads[0].name,'sample.txt');assert.equal(await created[0].blob.text(),text.value);assert.equal(root.querySelector('a'),null);
   text.value='✓'.repeat(12);button.click();assert.equal(events.at(-1).value,'too_large');assert.equal(downloads.length,1);
   await new Promise(r=>setTimeout(r,10));text.value='pending';for(let i=0;i<8;i++)button.click();assert.equal(downloadHost.stats().urls,8);button.click();assert.equal(events.at(-1).value,'read_failed');assert.equal(downloadHost.stats().urls,8);downloadHost.dispose();assert.equal(downloadHost.stats().urls,0);assert.ok(revoked.includes(created.at(-1).url));
   await new Promise(r=>setTimeout(r,10));assert.equal(errors.length,0);
+  // A click handler may dispose the entire mount before click() returns.
+  downloadHost=createFileHost({root,onInput:e=>events.push(e),onError:e=>errors.push(String(e))});downloadHost.sync();
+  HTMLAnchorElement.prototype.click=function(){downloadHost.dispose();};
+  button.click();
+  assert.equal(downloadHost.stats().urls,0);
+  assert.equal(revoked.filter(url=>url===created.at(-1).url).length,1);
+  assert.equal(document.querySelector('a[download]'),null);
 }finally{downloadHost?.dispose();HTMLAnchorElement.prototype.click=originalClick;URL.createObjectURL=originalCreate;URL.revokeObjectURL=originalRevoke;root.remove();}
 return true;

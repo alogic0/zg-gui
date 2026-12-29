@@ -12,8 +12,10 @@ pub const Hydration = @import("browser_hydration.zig").Hydration;
 pub const DateTime = @import("browser_datetime.zig").DateTime;
 pub const Reconcile = @import("browser_reconcile.zig").Reconcile;
 pub const Motion = @import("browser_motion.zig").Motion;
+pub const Files = @import("browser_files.zig").Files;
 test {
     _ = Keyboard;
+    _ = Files;
     _ = Motion;
     _ = Reconcile;
     _ = DateTime;

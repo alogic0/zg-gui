@@ -4,7 +4,8 @@ Select `.features.files = true` in `addWebApp`, or `files:true` in programmatic
 `start`. The build emits a version 2 manifest and installs `gui/file-host.js`.
 Version 1 manifests retain their behavior without loading this module. File
 contents, example selection, source validation, filenames, errors and accepted
-state remain consumer policy in Zig.
+state remain consumer policy in Zig. See [file operation decisions](browser-files.md)
+for the shared Wasm dependencies and the typed `gui.browser.Files` API.
 
 Use a single native file input with four positive integer declarations:
 

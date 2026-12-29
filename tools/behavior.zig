@@ -175,3 +175,7 @@ export fn motion(event: u32, phase: u32, flags: u32, timeout: f64, x0: f64, y0: 
     });
     return @intFromPtr(&motion_result);
 }
+
+export fn fileOperation(event: u32, flags: u32, count: u32, bytes: f64, limit: u32) i32 {
+    return gui.browser.Files.fromWire(.{ .event = event, .flags = flags, .count = count, .bytes = bytes, .limit = limit });
+}
