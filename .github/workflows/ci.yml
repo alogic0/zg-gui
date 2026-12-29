@@ -39,16 +39,29 @@ jobs:
         run: |
           version=159.0.8154.112
           curl -fsSL --retry 3 "https://storage.googleapis.com/chrome-for-testing-public/$version/linux64/chrome-linux64.zip" -o chrome.zip
+          # Verify and unpack in a root-owned directory outside the checkout.
+          sudo install -d -m 0755 /opt/zg-gui-cft
+          sudo install -m 0644 chrome.zip /opt/zg-gui-cft/chrome.zip
+          cd /opt/zg-gui-cft
           echo '6b10f4a9d82f26bff4c2ad4884f3ff955245de7cd8c9ec0745eee485fdd2f4eb  chrome.zip' | sha256sum -c -
-          unzip -q chrome.zip
+          sudo unzip -q chrome.zip
           ./chrome-linux64/chrome --version
-          # Ubuntu restricts unprivileged user namespaces. Use its installed Chrome helper.
-          if test -x /opt/google/chrome/chrome-sandbox; then
-            echo CHROME_DEVEL_SANDBOX=/opt/google/chrome/chrome-sandbox >> "$GITHUB_ENV"
+          # Ubuntu's Chrome profile covers only its packaged executable.
+          # Allow the pinned binary to create its own sandbox on this runner.
+          if [[ $(sysctl -n kernel.apparmor_restrict_unprivileged_userns) == 1 ]]; then
+            sudo apparmor_parser -r <<'PROFILE'
+          abi <abi/4.0>,
+          profile zg-gui-cft /opt/zg-gui-cft/chrome-linux64/chrome flags=(unconfined) {
+            userns,
+          }
+          PROFILE
           fi
+          # Surface launch errors directly before starting the CDP suite.
+          timeout 30 ./chrome-linux64/chrome --headless=new --no-first-run \
+            --disable-background-networking --user-data-dir="$(mktemp -d)" --dump-dom about:blank
 
       - name: Run native and browser regression tests
-        run: zig build test-all -j2 --summary line -Dtest-browser-path="$RUNNER_TEMP/chrome-linux64/chrome"
+        run: zig build test-all -j2 --summary line -Dtest-browser-path=/opt/zg-gui-cft/chrome-linux64/chrome
 
       - name: Report example sizes and snapshot timings
         continue-on-error: true
