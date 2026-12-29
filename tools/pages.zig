@@ -158,6 +158,7 @@ fn examples(page: *J.Page, base: Text) !void {
     try visit(page, base, "source.html");
     try header.check(page);
     try download(page, .{ .selector = "a[download][href='source/workspace.zig']", .filename = "workspace.zig", .contains = "@import(\"zg_gui\")" });
+    try download(page, .{ .selector = "a[download][href='source/inspector.gui.html']", .filename = "inspector.gui.html", .contains = "data-inspector-commands" });
     try visit(page, base, "startup.html");
     try page.css("#name").fill("Manifest");
     try page.wait("document.querySelector('#greeting').textContent === 'Manifest'");

@@ -614,7 +614,8 @@ test "browser workspace: capacity, mobile navigation, source links and static su
         \\assert.ok(addBtn?.disabled, 'Add task button should be disabled at capacity');
         \\
         \\// Check static source walkthrough files
-        \\for (const name of ['workspace.zig', 'inspector.zig', 'workspace.gui.html', 'workspace-metric.gui.html', 'demo.zig', 'demo.gui.html']) {
+        \\for (const name of ['workspace.zig', 'inspector.zig', 'inspector.gui.html', 'inspector_view.zig',
+        \\                    'workspace.gui.html', 'workspace-metric.gui.html', 'demo.zig', 'demo.gui.html']) {
         \\  const res = await fetch('/web/source/' + name);
         \\  assert.equal(res.status, 200, 'Source file missing: ' + name);
         \\  const text = await res.text();
@@ -770,6 +771,60 @@ test "browser workspace: inspect real elements before editing and run workspace 
     );
 }
 
+test "browser workspace: compiled inspector retains repeated command positions in its own host" {
+    var guard = try Harness.getSession(std.testing.allocator, std.testing.io);
+    defer guard.deinit();
+    try openWorkspace(&guard);
+    try guard.evalCheck(
+        \\const shell = new DOMParser().parseFromString(await (await fetch(location.href)).text(), 'text/html');
+        \\assert.ok(shell.querySelector('#inspector-host') && !shell.querySelector('#dom-inspector'));
+        \\const app = document.querySelector('#app');
+        \\const host = document.querySelector('#inspector-host');
+        \\const panel = host.querySelector('#dom-inspector');
+        \\const list = panel.querySelector('[data-inspector-commands]');
+        \\const pause = panel.querySelector('[data-inspector-pause]');
+        \\const summary = panel.querySelector('[data-inspector-summary]');
+        \\const check = app.querySelector('tr[data-selected=true] .task-check');
+        \\const saved = () => sessionStorage.getItem('zg-gui.workspace.session:/web/');
+        \\assert.ok(!app.contains(host) && panel.hidden);
+        \\app.querySelector('[data-inspector-toggle]').click();
+        \\check.click();
+        \\const commands = () => list.querySelectorAll('[data-target="' + check.dataset.nodeId + '"]');
+        \\// Completing the task changes both aria-label and aria-pressed on this button.
+        \\const [first, second] = commands();
+        \\assert.ok(first && second && first !== second);
+        \\assert.notEqual(first.dataset.position, second.dataset.position);
+        \\const ids = [...host.querySelectorAll('[data-node-id]')].map(el => el.dataset.nodeId);
+        \\assert.equal(new Set(ids).size, ids.length);
+        \\for (const node of [panel, list, pause, first, second]) assert.match(node.dataset.nodeId, /^\d+$/);
+        \\const session = saved(), report = summary.textContent;
+        \\for (const current of [first, second]) {
+        \\  current.focus();
+        \\  current.click();
+        \\  assert.equal(document.activeElement, current);
+        \\  assert.equal(list.querySelectorAll('[aria-pressed=true]').length, 1);
+        \\  assert.equal(list.querySelector('[aria-pressed=true]'), current);
+        \\  assert.equal(app.querySelector('[data-inspected]'), check);
+        \\  assert.ok(!host.querySelector('[data-inspected]'));
+        \\}
+        \\pause.click();
+        \\assert.ok(first.disabled && second.disabled);
+        \\pause.click();
+        \\assert.ok(!first.disabled && !second.disabled);
+        \\assert.equal(saved(), session);
+        \\assert.equal(summary.textContent, report);
+        \\assert.equal(commands()[0], first);
+        \\assert.equal(commands()[1], second);
+        \\const slot = list.querySelector('[data-target]');
+        \\check.click();
+        \\assert.equal(list.querySelector('[data-target]'), slot);
+        \\assert.equal(host.querySelector('#dom-inspector'), panel);
+        \\assert.equal(panel.querySelector('[data-inspector-commands]'), list);
+        \\assert.equal(panel.querySelector('[data-inspector-pause]'), pause);
+        \\assert.equal(app.querySelector('tr[data-selected=true] .task-check'), check);
+    );
+}
+
 test "browser workspace: inspector follows retained controls and rows without exposing input" {
     var guard = try Harness.getSession(std.testing.allocator, std.testing.io);
     defer guard.deinit();
@@ -874,49 +929,149 @@ test "browser workspace: unavailable inspector data never invalidates a workspac
         \\window.workspace.dispose();
         \\const {connectInspector} = await import('/web/workspace-inspector.js');
         \\const root = document.querySelector('#app');
-        \\const panel = document.querySelector('#dom-inspector');
-        \\const title = root.querySelector('tr[data-selected=true] .task-title');
+        \\const panel = () => document.querySelector('#inspector-host #dom-inspector');
+        \\const summary = () => panel().querySelector('[data-inspector-summary]').textContent;
+        \\const {mount} = await import('/web/runtime.js');
         \\const controller = new AbortController();
         \\const {instance} = await WebAssembly.instantiate(await (await fetch('/web/workspace.wasm')).arrayBuffer());
         \\const real = instance.exports;
-        \\real.init();
-        \\real.dispatch(1, 4);
-        \\const bytes = new Uint8Array(real.memory.buffer, real.getInspectorViewBuffer(), 4096);
-        \\let corrupt = null;
+        \\const bytes = (address, length) => new Uint8Array(real.memory.buffer, address, length);
+        \\const render = () => new TextDecoder().decode(bytes(real.getRenderBuffer(), real.getRenderLength()));
+        \\const snapshot = () => new TextDecoder().decode(bytes(real.getSessionTextBuffer(), real.saveStored()));
+        \\let corrupt = null, breakPatch = false;
         \\const wasm = {...real, inspectEvent(...args) {
         \\  const length = real.inspectEvent(...args);
         \\  if (!corrupt) return 0;
-        \\  const view = JSON.parse(new TextDecoder().decode(bytes.subarray(0,length)));
+        \\  const buffer = bytes(real.getInspectorViewBuffer(), 4096);
+        \\  const view = JSON.parse(new TextDecoder().decode(buffer.subarray(0,length)));
         \\  corrupt(view);
         \\  const encoded = new TextEncoder().encode(JSON.stringify(view));
-        \\  bytes.set(encoded);
+        \\  buffer.set(encoded);
         \\  return encoded.length;
+        \\}, renderInspector(...args) {
+        \\  const length = real.renderInspector(...args);
+        \\  if (!breakPatch) return length;
+        \\  breakPatch = false;
+        \\  // The host may already have applied the first command before it rejects the second.
+        \\  const id = panel().querySelector('[data-inspector-summary]').dataset.nodeId;
+        \\  const patch = new TextEncoder().encode('T\t' + id + '\t"secret"\nT\tinvalid\t"x"\n');
+        \\  bytes(real.getInspectorBuffer(), patch.length).set(patch);
+        \\  return patch.length;
         \\}};
         \\const afterRender = connectInspector({root, wasm, signal:controller.signal});
-        \\root.querySelector('[data-inspector-toggle]').click();
-        \\const status = panel.querySelector('[data-inspector-summary]');
-        \\assert.match(status.textContent, /unavailable/);
-        \\for (const mutate of [
-        \\  v => v.report.commands[0].op = 'secret',
-        \\  v => v.report.commands[0].node = -1,
-        \\  v => v.report.commands[0].node = 'secret',
-        \\  v => v.report.commands.pop(),
-        \\  v => v.report.bytes++,
-        \\  v => v.effect = 'secret',
-        \\  v => v.canMove = 'secret',
-        \\]) {
-        \\  corrupt = mutate;
-        \\  afterRender();
-        \\  assert.match(status.textContent, /unavailable/);
-        \\  assert.ok(!panel.outerHTML.includes('secret'));
+        \\const app = mount({root, wasm, onPatch:afterRender});
+        \\app.dispatch({action:1, value:4});
+        \\const title = root.querySelector('tr[data-selected=true] .task-title');
+        \\const before = render(), session = snapshot();
+        \\assert.match(before, /^A\t/m);
+        \\const unchanged = () => {
         \\  assert.equal(root.querySelector('tr[data-selected=true] .task-title'), title);
+        \\  assert.equal(real.getRenderMode(), 1);
+        \\  assert.equal(render(), before);
+        \\  assert.equal(snapshot(), session);
+        \\  assert.ok(!panel().outerHTML.includes('secret'));
+        \\};
+        \\const recover = () => {
+        \\  assert.ok(panel().checkVisibility());
+        \\  assert.match(summary(), /unavailable/);
+        \\  unchanged();
+        \\  corrupt = () => {};
+        \\  afterRender();
+        \\  assert.match(summary(), /commands/);
+        \\  assert.ok(panel().querySelector('[data-op=A]'));
+        \\  unchanged();
+        \\};
+        \\root.querySelector('[data-inspector-toggle]').click();
+        \\recover();
+        \\for (const mutate of [
+        \\  v => v.targets = 'secret',
+        \\  v => v.targets = Array(25).fill(1),
+        \\  v => v.targets[0] = -1,
+        \\  v => v.targets[0] = 'secret',
+        \\  v => v.targets[0]++,
+        \\  v => v.targets.pop(),
+        \\  v => v.effect = 'secret',
+        \\  v => { v.effect = 'filter'; v.value = 2; },
+        \\  v => v.step = 'secret',
+        \\  v => v.open = 'secret',
+        \\]) {
+        \\  // Inject once. An incorrectly accepted effect must not start a recursive test loop.
+        \\  corrupt = view => { corrupt = () => {}; mutate(view); };
+        \\  afterRender();
+        \\  recover();
         \\}
-        \\corrupt = () => {};
+        \\breakPatch = true;
         \\afterRender();
-        \\assert.match(status.textContent, /commands/);
-        \\assert.ok(panel.querySelector('[data-op=A]'));
+        \\assert.ok(!breakPatch);
+        \\recover();
+        \\app.dispatch({action:6, value:4});
+        \\assert.ok(panel().querySelector('[data-op=M]'));
+        \\assert.equal(root.querySelector('tr[data-selected=true] .task-title'), title);
         \\controller.abort();
-        \\assert.ok(panel.hidden && !root.querySelector('[data-inspected]'));
+        \\assert.ok((!panel() || panel().hidden) && !root.querySelector('[data-inspected]'));
+        \\app.dispose();
+    );
+}
+
+test "browser workspace: broken inspector initial and recovery markup can recover without a workspace resync" {
+    var guard = try Harness.getSession(std.testing.allocator, std.testing.io);
+    defer guard.deinit();
+    try openWorkspace(&guard);
+    try guard.evalCheck(
+        \\window.workspace.dispose();
+        \\const {connectInspector} = await import('/web/workspace-inspector.js');
+        \\const {mount} = await import('/web/runtime.js');
+        \\const root = document.querySelector('#app');
+        \\const host = document.querySelector('#inspector-host');
+        \\const controller = new AbortController();
+        \\const {instance} = await WebAssembly.instantiate(await (await fetch('/web/workspace.wasm')).arrayBuffer());
+        \\const real = instance.exports;
+        \\const overwrite = text => {
+        \\  const data = new TextEncoder().encode(text);
+        \\  new Uint8Array(real.memory.buffer, real.getInspectorBuffer(), data.length).set(data);
+        \\  return data.length;
+        \\};
+        \\let breakInit = true, breakPatch = false, breakFallback = false, resyncs = 0;
+        \\const wasm = {...real,
+        \\  resync() { resyncs++; return real.resync(); },
+        \\  initInspector() {
+        \\    const n = real.initInspector();
+        \\    if (!breakInit) return n;
+        \\    breakInit = false;
+        \\    return overwrite('<p>broken</p>');
+        \\  },
+        \\  renderInspector() {
+        \\    const n = real.renderInspector();
+        \\    if (!breakPatch) return n;
+        \\    breakPatch = false;
+        \\    return overwrite('invalid\n');
+        \\  },
+        \\  unavailableInspector() {
+        \\    const n = real.unavailableInspector();
+        \\    if (!breakFallback) return n;
+        \\    breakFallback = false;
+        \\    return overwrite('<p>broken</p>');
+        \\  },
+        \\};
+        \\const afterRender = connectInspector({root, wasm, signal:controller.signal});
+        \\const app = mount({root, wasm, onPatch:afterRender});
+        \\assert.ok(!breakInit);
+        \\const row = root.querySelector('tr[data-task="4"]');
+        \\app.dispatch({action:1, value:4});
+        \\assert.equal(root.querySelector('tr[data-selected=true]'), row);
+        \\root.querySelector('[data-inspector-toggle]').click();
+        \\assert.ok(host.querySelector('#dom-inspector [data-op=A]')?.checkVisibility());
+        \\breakPatch = breakFallback = true;
+        \\app.dispatch({action:6, value:4});
+        \\assert.ok(!breakPatch && !breakFallback);
+        \\assert.equal(row.nextElementSibling.dataset.task, '3');
+        \\assert.equal(resyncs, 0);
+        \\afterRender();
+        \\assert.ok(host.querySelector('#dom-inspector [data-op=M]')?.checkVisibility());
+        \\assert.equal(root.querySelector('tr[data-selected=true]'), row);
+        \\assert.equal(resyncs, 0);
+        \\controller.abort();
+        \\app.dispose();
     );
 }
 

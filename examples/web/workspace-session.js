@@ -16,8 +16,12 @@ export function writeView(wasm, pointer, capacity, text) {
   return written;
 }
 
+export function readText(wasm, pointer, length, capacity) {
+  return decoder.decode(bytes(wasm, pointer, length, capacity));
+}
+
 export function readView(wasm, pointer, length, capacity) {
-  return JSON.parse(decoder.decode(bytes(wasm, pointer, length, capacity)));
+  return JSON.parse(readText(wasm, pointer, length, capacity));
 }
 
 export async function loadWorkspace({ root, url, createPatchListener }) {
@@ -27,7 +31,7 @@ export async function loadWorkspace({ root, url, createPatchListener }) {
   if (!response.ok) throw new Error('WASM fetch failed: ' + response.status);
   const { instance: { exports: wasm } } = await WebAssembly.instantiate(await response.arrayBuffer());
   const address = wasm.getSessionTextBuffer(), capacity = wasm.getSessionTextCapacity();
-  const read = length => decoder.decode(bytes(wasm, address, length, capacity));
+  const read = length => readText(wasm, address, length, capacity);
   try {
     const saved = sessionStorage.getItem(key);
     if (saved !== null) wasm.restoreStored(writeView(wasm, address, capacity, saved));

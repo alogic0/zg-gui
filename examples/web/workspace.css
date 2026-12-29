@@ -328,6 +328,7 @@ h2 { font-size: calc(18px * var(--font-scale, 100) / 100); }
 }
 /* Keep the document scrollable to the last control above the open inspector. */
 :root { --inspector-height: min(225px, 40dvh); }
+#inspector-host { display: contents; }
 html:has(#dom-inspector:not([hidden])) { scroll-padding-bottom: calc(var(--inspector-height) + 12px); }
 @media (min-width: 981px) {
   body:has(#dom-inspector:not([hidden])) .sidebar { height: calc(100dvh - var(--inspector-height)); }

@@ -3,9 +3,6 @@ const std = @import("std");
 const gui = @import("zg_gui");
 const template = @import("workspace_template");
 const inspector = @import("inspector.zig");
-test {
-    _ = @import("inspector_view.zig");
-}
 const P = gui.Projection(template.snapshot_capacity);
 const max_tasks = 24;
 const max_activity = 5;
@@ -680,13 +677,26 @@ pub export fn inspectRender() u32 {
 
 // Panel events have their own exchange so inspection cannot overwrite
 // the last patch, session or input bytes. Borrow until the next event.
-var inspection_panel = inspector.Panel{};
+var inspection_panel = inspector.Controller{};
 var inspection_view: [4096]u8 = undefined;
+var panel_output: [32 * 1024]u8 = undefined;
+pub export fn getInspectorBuffer() usize {
+    return @intFromPtr(&panel_output);
+}
+pub export fn getInspectorCapacity() u32 {
+    return panel_output.len;
+}
+pub export fn initInspector() u32 {
+    return inspection_panel.init(&panel_output) catch 0;
+}
 pub export fn getInspectorViewBuffer() usize {
     return @intFromPtr(&inspection_view);
 }
 pub export fn inspectEvent(length: u32, detail: u32) u32 {
-    if (length == 0 or length > inspection_view.len) return 0;
+    if (length == 0 or length > inspection_view.len) {
+        inspection_panel.pending = null;
+        return 0;
+    }
     var buffer: [max_tasks]usize = undefined;
     const rows = displayOrder(&state, &buffer);
     var context = inspector.Context{
@@ -702,7 +712,19 @@ pub export fn inspectEvent(length: u32, detail: u32) u32 {
         if (rows.len > 1) context.following = state.tasks[rows[(i + 1) % rows.len]].id;
         break;
     }
-    return inspection_panel.present(.{ .name = inspection_view[0..length], .detail = detail, .context = context }, &inspection_view) catch 0;
+    return inspection_panel.begin(.{ .name = inspection_view[0..length], .detail = detail, .context = context }, &inspection_view) catch 0;
+}
+pub export fn observeInspectorTarget(node: u32, length: u32) u32 {
+    if (length > inspection_view.len) return 0;
+    inspection_panel.observe(node, inspection_view[0..length]) catch return 0;
+    return 1;
+}
+// Empty patches are valid. Use a separate failure sentinel.
+pub export fn renderInspector() i32 {
+    return @intCast(inspection_panel.render(&panel_output) catch return -1);
+}
+pub export fn unavailableInspector() u32 {
+    return inspection_panel.unavailable(&panel_output) catch 0;
 }
 
 pub export fn getExchangeBuffer() usize {

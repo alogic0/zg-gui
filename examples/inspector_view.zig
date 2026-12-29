@@ -4,7 +4,8 @@ const gui = @import("zg_gui");
 const template = @import("inspector_template");
 const P = gui.Projection(template.snapshot_capacity);
 const Text = []const u8;
-const limit = 24;
+pub const limit = 24;
+pub const Step = enum { edit, move, filter };
 
 pub const Entry = struct {
     position: u32,
@@ -21,7 +22,7 @@ pub const View = struct {
     paused: bool = false,
     shortcuts: bool = false,
     steps: bool = false,
-    step: ?Text = null,
+    step: ?Step = null,
     hint: Text = "",
     summary: Text = "",
     heading: Text = "",
@@ -34,8 +35,8 @@ pub const View = struct {
     can_move: bool = false,
     entries: []const Entry = &.{},
 
-    fn current(self: *const View, step: Text) ?Text {
-        return if (std.mem.eql(u8, self.step orelse return null, step)) "step" else null;
+    fn current(self: *const View, step: Step) ?Text {
+        return if (self.step == step) "step" else null;
     }
 };
 
@@ -87,9 +88,9 @@ pub const Renderer = struct {
             .next_disabled = !view.can_next,
             .move_disabled = !view.can_move,
             .edit_disabled = !view.can_edit,
-            .edit_current = view.current("edit"),
-            .move_current = view.current("move"),
-            .filter_current = view.current("filter"),
+            .edit_current = view.current(.edit),
+            .move_current = view.current(.move),
+            .filter_current = view.current(.filter),
             .entries = buttons[0..view.entries.len],
         });
         if (html.failed or stream.failed) return error.NoSpaceLeft;
@@ -104,7 +105,7 @@ test "inspector projects live targets and guide state with escaped text" {
     var buffer: [32 * 1024]u8 = undefined;
     const view = View{
         .open = true,
-        .step = "edit",
+        .step = .edit,
         .steps = true,
         .entries = &.{.{ .position = 1, .node = 17, .label = "Name", .description = "input[data-field=\"title\"] <&>" }},
     };
