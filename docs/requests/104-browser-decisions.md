@@ -38,3 +38,39 @@ in native tests and Chrome. Check consumers using the build helpers, the
 architecture checks, the full suite, the packaged site and desktop and
 mobile journeys. Record JS and Wasm transfer sizes together, Wasm memory,
 and workspace patch work. Treat timing and size measurements as advisory.
+
+## Measurements
+
+Built with Zig 0.17.1 and diagrams enabled. Run
+`zig run tools/browser_modules.zig` after the build. Each cell shows
+uncompressed bytes followed by gzip level 6 bytes, measured per asset.
+Page totals exclude HTML and styles. Each row includes the previous changes.
+
+| Change | Page JavaScript | Page Wasm | Combined |
+| --- | ---: | ---: | ---: |
+| Baseline (`61f0751`) | 71,964 / 20,631 | 258,187 / 49,716 | 330,151 / 70,347 |
+| Keyboard | 71,789 / 20,845 | 261,462 / 51,402 | 333,251 / 72,247 |
+| Dialogs | 71,944 / 21,245 | 262,289 / 51,794 | 334,233 / 73,039 |
+| Forms | 72,752 / 21,715 | 262,451 / 51,881 | 335,203 / 73,596 |
+| Scrolling | 72,958 / 21,746 | 263,436 / 52,288 | 336,394 / 74,034 |
+| Walkthrough and save status | 74,261 / 22,104 | 264,590 / 52,606 | 338,851 / 74,710 |
+
+The three example scripts shrank from 14,706 to 14,494 bytes. The shared
+host gained browser observations, Wasm validation and a checked writer
+for secondary updates. Overall JavaScript grew by 2,297 bytes and the
+combined gzip estimate grew by 4,363 bytes. The behavior module adds one
+5,249-byte request and one 64 KiB Wasm memory shared by the two DOM hosts.
+The workspace stayed at 1,152 KiB through 30 add attempts, session encoding
+and a full resync in Chrome. Combined initial and peak Wasm memory was
+1,216 KiB. These numbers exclude the DOM and the JavaScript heap.
+
+The workspace produced 61,447 bytes of initial HTML and the panel 1,948.
+With the inspector open, moving task 3 up one place still took eight
+workspace commands (143 bytes) and 42 panel commands (1,541 bytes).
+A repeated update while paused produced zero panel bytes.
+
+In a separate run the initial feedback patch took eight commands (250
+bytes). Opening the guide took two (36 bytes) and choosing Edit took three
+(126 bytes). Move updated two step markers (41 bytes) and then the outcome
+label (73 bytes). A storage failure changed one label (68 bytes). Repeating
+it produced zero bytes. These patches leave the last task report intact.
