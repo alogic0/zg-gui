@@ -17,25 +17,28 @@
     <div class="inspector-bar">
       <h2 id="inspector-title" tabindex="-1">DOM inspector</h2>
       <span class="inspector-state" data-inspector-state>Live</span>
-      <span data-inspector-summary role="status"></span>
-      <button type="button" data-inspector-pause aria-pressed="false">Pause</button>
-      <button type="button" data-inspector-close aria-label="Close DOM inspector" title="Close (Esc)">×</button>
+      <span data-inspector-summary role="status" data-fallback="Report unavailable"></span>
+      <button type="button" data-inspector-pause data-inspect="pause" aria-pressed="false">Pause</button>
+      <button type="button" data-inspector-close data-inspect="close" aria-label="Close DOM inspector" title="Close (Esc)">×</button>
     </div>
     <div class="inspector-body">
       <div class="inspector-tip">
-        <p data-inspector-hint></p>
+        <p data-inspector-hint data-fallback="The workspace still works. Try another edit or reload the page."></p>
         <div class="inspector-actions" role="group" aria-label="Try a workspace action">
-          <button type="button" data-inspector-next>Next task</button>
-          <button type="button" data-inspector-move>Move up</button>
-          <button type="button" data-inspector-edit>Edit task name</button>
+          <button type="button" data-inspector-next data-inspect="next">Next task</button>
+          <button type="button" data-inspector-move data-inspect="move">Move up</button>
+          <button type="button" data-inspector-edit data-inspect="edit">Edit task name</button>
         </div>
         <div class="inspector-actions" data-guide-controls role="group" aria-label="How it works" hidden>
-          <button type="button" data-step="edit">1. Edit</button>
-          <button type="button" data-step="move">2. Move</button>
-          <button type="button" data-step="filter">3. Filter</button>
+          <button type="button" data-step="edit" data-inspect="guide_edit">1. Edit</button>
+          <button type="button" data-step="move" data-inspect="guide_move">2. Move</button>
+          <button type="button" data-step="filter" data-inspect="guide_filter" data-inspector-filter>3. Filter</button>
         </div>
       </div>
       <ol data-inspector-commands aria-label="Commands in execution order"></ol>
+      <template id="inspector-entry">
+        <li><button type="button"><strong></strong><code data-removed="Removed node">Unavailable</code><small>Node <span></span></small></button></li>
+      </template>
     </div>
   </section>
   <noscript>This interactive workspace needs JavaScript and WebAssembly enabled.</noscript>

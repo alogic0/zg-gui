@@ -857,24 +857,44 @@ test "browser workspace: unavailable inspector data never invalidates a workspac
         \\const panel = document.querySelector('#dom-inspector');
         \\const title = root.querySelector('tr[data-selected=true] .task-title');
         \\const controller = new AbortController();
-        \\const memory = new WebAssembly.Memory({initial: 1});
-        \\let length = 0;
-        \\const wasm = {memory, inspectRender: () => length, getInspectionBuffer: () => 0,
-        \\  getRenderMode: () => 1, getRenderLength: () => 12};
+        \\const {instance} = await WebAssembly.instantiate(await (await fetch('/web/workspace.wasm')).arrayBuffer());
+        \\const real = instance.exports;
+        \\real.init();
+        \\real.dispatch(1, 4);
+        \\const bytes = new Uint8Array(real.memory.buffer, real.getInspectorViewBuffer(), 4096);
+        \\let corrupt = null;
+        \\const wasm = {...real, inspectEvent(...args) {
+        \\  const length = real.inspectEvent(...args);
+        \\  if (!corrupt) return 0;
+        \\  const view = JSON.parse(new TextDecoder().decode(bytes.subarray(0,length)));
+        \\  corrupt(view);
+        \\  const encoded = new TextEncoder().encode(JSON.stringify(view));
+        \\  bytes.set(encoded);
+        \\  return encoded.length;
+        \\}};
         \\const afterRender = connectInspector({root, wasm, signal:controller.signal});
         \\root.querySelector('[data-inspector-toggle]').click();
         \\const status = panel.querySelector('[data-inspector-summary]');
         \\assert.match(status.textContent, /unavailable/);
-        \\for (const command of [{op:'secret',node:1}, {op:'V',node:-1}, {op:'V',node:'secret'}]) {
-        \\  const report = {mode:'patch',bytes:12,count:1,commands:[command]};
-        \\  const bytes = new TextEncoder().encode(JSON.stringify(report));
-        \\  new Uint8Array(memory.buffer).set(bytes);
-        \\  length = bytes.length;
+        \\for (const mutate of [
+        \\  v => v.report.commands[0].op = 'secret',
+        \\  v => v.report.commands[0].node = -1,
+        \\  v => v.report.commands[0].node = 'secret',
+        \\  v => v.report.commands.pop(),
+        \\  v => v.report.bytes++,
+        \\  v => v.effect = 'secret',
+        \\  v => v.canMove = 'secret',
+        \\]) {
+        \\  corrupt = mutate;
         \\  afterRender();
         \\  assert.match(status.textContent, /unavailable/);
         \\  assert.ok(!panel.outerHTML.includes('secret'));
         \\  assert.equal(root.querySelector('tr[data-selected=true] .task-title'), title);
         \\}
+        \\corrupt = () => {};
+        \\afterRender();
+        \\assert.match(status.textContent, /commands/);
+        \\assert.ok(panel.querySelector('[data-op=A]'));
         \\controller.abort();
         \\assert.ok(panel.hidden && !root.querySelector('[data-inspected]'));
     );

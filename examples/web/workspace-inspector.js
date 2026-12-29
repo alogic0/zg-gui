@@ -1,274 +1,161 @@
-// The workspace owns the summary. This view resolves its node IDs only in this mount.
-const operations = {
-  T: 'Set text', V: 'Set value', C: 'Set checked', A: 'Set attribute', R: 'Clear attribute',
-  H: 'Replace children', J: 'Append', D: 'Remove', M: 'Move', F: 'Focus',
-};
-const decoder = new TextDecoder('utf-8', { fatal: true });
-const u32 = n => Number.isInteger(n) && n >= 0 && n <= 0xffffffff;
+import { readView, writeView } from './workspace-session.js';
 
-function readReport(wasm) {
-  const length = wasm.inspectRender();
-  if (!u32(length) || !length || length > 1024) throw new Error('Invalid inspection size');
-  const address = wasm.getInspectionBuffer();
-  if (!u32(address)) throw new Error('Invalid inspection address');
-  const bytes = new Uint8Array(wasm.memory.buffer, address, length);
-  const report = JSON.parse(decoder.decode(bytes));
-  const { mode, count, commands } = report;
-  const renderMode = wasm.getRenderMode();
-  const validMode = (mode === 'full' && renderMode === 0 && count === 0) || (mode === 'patch' && renderMode === 1);
-  if (!validMode || !u32(report.bytes) || !u32(count) || count > report.bytes ||
-      report.bytes !== wasm.getRenderLength() ||
-      !Array.isArray(commands) || commands.length !== Math.min(count, 24) ||
-      !commands.every(({ op, node }) => typeof op === 'string' && Object.hasOwn(operations, op) && u32(node)))
+const capacity = 4096;
+const uint = n => Number.isInteger(n) && n >= 0 && n <= 0xffffffff;
+const text = s => typeof s === 'string' && s.length <= 180;
+const labels = ['state', 'pause', 'filter', 'move', 'hint'];
+
+function readPanel(wasm, event, detail) {
+  const address = wasm.getInspectorViewBuffer();
+  const length = writeView(wasm, address, capacity, event);
+  const view = readView(wasm, address, wasm.inspectEvent(length, detail), capacity);
+  if (view === null && event.startsWith('key.')) return null;
+  const { open, paused, how, canNext, canEdit, canMove, step, controls, report, effect, value } = view;
+  if (![open, paused, how, canNext, canEdit, canMove].every(b => typeof b === 'boolean') ||
+      !labels.every(key => text(view[key])) || !text(view.status) ||
+      !['none', 'shortcuts', 'steps'].includes(controls) ||
+      ![null, 'edit', 'move', 'filter'].includes(step) || !uint(value) || value >= 10000 ||
+      !['none', 'heading', 'select', 'edit', 'up', 'down', 'filter', 'guide', 'highlight', 'hidden'].includes(effect))
+    throw new Error('Invalid inspector view');
+  if (!open || paused || effect === 'highlight' || effect === 'hidden') {
+    if (report !== null) throw new Error('Unexpected inspection report');
+    return view;
+  }
+  const { mode, bytes, count, commands, summary, heading } = report;
+  if (mode !== ['full', 'patch'][wasm.getRenderMode()] || (mode === 'full' && count !== 0) ||
+      !uint(bytes) || bytes !== wasm.getRenderLength() || !uint(count) || count > bytes || report.live !== (count === 0) ||
+      !text(summary) || !text(heading) || !Array.isArray(commands) || commands.length !== Math.min(count, 24) ||
+      !commands.every(c => typeof c.op === 'string' && /^[TVCARHJDMF]$/.test(c.op) && uint(c.node) && text(c.label)))
     throw new Error('Invalid inspection report');
-  return report;
+  return view;
 }
 
-// Structural names only. Visible text and accessibility labels can contain user input.
-function describe(element) {
-  if (!element) return 'Unavailable';
-  if (element.id) return '#' + element.id;
-  if (element.dataset.field) return element.localName + '[data-field="' + element.dataset.field + '"]';
-  if (element.matches('tr[data-task]')) return 'tr[data-task="' + element.dataset.task + '"]';
-  if (element.classList.length) return '.' + element.classList[0];
-  const parent = element.parentElement?.classList[0];
-  return parent ? '.' + parent + ' › ' + element.localName : element.localName;
+// Structural selectors only. Never copy text, accessibility labels or field values.
+function describe(el) {
+  if (el.id) return '#' + el.id;
+  if (el.dataset.field) return el.localName + '[data-field="' + el.dataset.field + '"]';
+  if (el.dataset.task) return 'tr[data-task="' + el.dataset.task + '"]';
+  if (el.classList.length) return '.' + el.classList[0];
+  return el.localName;
 }
 
 export function connectInspector({ root, wasm, signal }) {
   const panel = document.querySelector('#dom-inspector');
   if (!panel) return;
-  const summary = panel.querySelector('[data-inspector-summary]');
-  const hint = panel.querySelector('[data-inspector-hint]');
-  const list = panel.querySelector('[data-inspector-commands]');
-  const pause = panel.querySelector('[data-inspector-pause]');
-  const actions = panel.querySelector('.inspector-actions');
-  const steps = panel.querySelector('[data-guide-controls]');
-  const next = panel.querySelector('[data-inspector-next]');
-  const move = panel.querySelector('[data-inspector-move]');
-  const edit = panel.querySelector('[data-inspector-edit]');
+  const part = name => panel.querySelector('[data-inspector-' + name + ']');
   const toggle = () => root.querySelector('[data-inspector-toggle]');
   const lookup = id => root.querySelector('[data-node-id="' + id + '"]');
-  // Follow the rendered order, including filters and sorting. Use the same
-  // controls as a visitor so all transitions and their effects stay in Zig.
-  const nextTask = () => root.querySelector('[data-selected="true"] + tr .task-title')
-    ?? root.querySelector('tr[data-selected="false"] .task-title');
-  const taskName = () => root.querySelector('tr[data-selected="true"] .task-title');
-  const moveControl = () => root.querySelector('tr[data-selected="true"] [data-move]:enabled');
-  let paused = false;
-  let guiding = false;
+  const list = part('commands');
+  const shortcuts = panel.querySelector('.inspector-actions');
+  const steps = panel.querySelector('[data-guide-controls]');
+  const scroll = (el, block) => el?.scrollIntoView({ block, behavior: 'instant' });
+  const clear = () => root.querySelectorAll('[data-inspected]').forEach(node => node.removeAttribute('data-inspected'));
 
-  function showControls(visible) {
-    actions.hidden = !visible || guiding;
-    steps.hidden = !visible || !guiding;
-    if (guiding) {
-      const all = root.querySelector('.task-filters [data-value="0"]');
-      steps.querySelector('[data-step="filter"]').textContent =
-        all.getAttribute('aria-pressed') === 'true' ? '3. Filter' : '3. Restore';
-    }
-  }
-
-  function clearTargets() {
-    for (const node of root.querySelectorAll('[data-inspected]')) node.removeAttribute('data-inspected');
-  }
-
-  function entry({ op, node }, target) {
-    const item = document.createElement('li');
-    const button = document.createElement('button');
-    button.type = 'button';
-    if (op) button.dataset.op = op;
-    button.dataset.target = String(node);
-    const action = document.createElement('strong');
-    action.textContent = op ? operations[op] : target.dataset.inspectLabel;
-    const name = document.createElement('code');
-    name.textContent = op === 'D' ? 'Removed node' : describe(target);
-    const id = document.createElement('small');
-    id.textContent = 'Node ' + node;
-    button.append(action, name, id);
-    item.append(button);
-    button.disabled = !target;
+  function entry({ op, node, label }, index) {
+    const item = panel.querySelector('#inspector-entry').content.firstElementChild.cloneNode(true);
+    const button = item.querySelector('button');
+    const code = button.querySelector('code');
+    const target = op === 'D' ? null : lookup(node);
+    button.dataset.target = node;
+    if (op) Object.assign(button.dataset, { op, position: index + 1 });
     if (op && target) target.setAttribute('data-inspected', '');
+    if (target) code.textContent = describe(target);
+    else if (op === 'D') code.textContent = code.dataset.removed;
+    button.disabled = !target;
+    button.querySelector('strong').textContent = label;
+    button.querySelector('small span').textContent = node;
     return item;
   }
 
-  function refresh() {
-    if (panel.hidden) return;
-    // Never let a diagnostic failure reach the host's patch recovery path.
-    try {
-      // A full resync can also replace the workspace's open button.
-      const trigger = toggle();
-      if (trigger?.getAttribute('aria-expanded') === 'false') trigger.setAttribute('aria-expanded', 'true');
-      if (paused) return;
-      clearTargets();
-      const { mode, bytes, count, commands } = readReport(wasm);
-      const label = mode === 'full' ? 'Full render' : count + (count === 1 ? ' command' : ' commands');
-      summary.textContent = label + ' · ' + bytes + ' bytes';
-      showControls(true);
-      next.disabled = !nextTask();
-      const control = moveControl();
-      move.disabled = !control;
-      move.textContent = control?.dataset.move === 'down' ? 'Move down' : 'Move up';
-      edit.disabled = !taskName()?.checkVisibility();
-      if (count) {
-        hint.textContent = (count > commands.length ? 'First ' + commands.length + ' shown. ' : '') + 'Select a command to locate its target.';
-        list.setAttribute('aria-label', 'Commands in execution order');
-        list.replaceChildren(...commands.map(command =>
-          entry(command, command.op === 'D' ? null : lookup(command.node))));
-      } else {
-        hint.textContent = next.disabled ? 'Inspect a live element or change the workspace to see commands.'
-          : 'Inspect a live element or try Next task to see Zig’s commands.';
-        list.setAttribute('aria-label', 'Live workspace elements');
-        const elements = [...root.querySelectorAll('[data-inspect-label][data-node-id]')]
-          .filter(el => !el.closest('tr[data-selected="false"]') && el.checkVisibility());
-        list.replaceChildren(...elements.map(el => entry({ node: el.dataset.nodeId }, el)));
-      }
-      panel.scrollTop = 0;
-    } catch {
-      clearTargets();
-      list.replaceChildren();
-      showControls(false);
-      summary.textContent = 'Report unavailable';
-      hint.textContent = 'The workspace still works. Try another edit or reload the page.';
-    }
-  }
-
-  function setPaused(value) {
-    paused = value;
-    pause.setAttribute('aria-pressed', String(paused));
-    pause.textContent = paused ? 'Resume' : 'Pause';
-    panel.querySelector('[data-inspector-state]').textContent = paused ? 'Paused' : 'Live';
-    if (!paused) return refresh();
-    clearTargets();
-    showControls(false);
-    hint.textContent = 'This update is frozen. Resume to see the latest changes.';
-    for (const button of list.querySelectorAll('button')) {
-      button.removeAttribute('aria-pressed');
-      button.disabled = true;
-    }
-  }
-
-  function close() {
-    const returnFocus = panel.contains(document.activeElement);
-    panel.hidden = true;
-    toggle()?.setAttribute('aria-expanded', 'false');
-    clearTargets();
-    list.replaceChildren();
-    if (returnFocus && !signal.aborted) toggle()?.focus({ preventScroll: true });
-  }
-
-  function open() {
-    panel.hidden = false;
-    setPaused(false);
-  }
-
-  function editName() {
-    const input = taskName();
-    if (!input) return;
-    input.scrollIntoView({ block: 'center', behavior: 'instant' });
-    input.focus({ preventScroll: true });
-    input.select();
-    hint.textContent = 'Type a new name and press Enter to see Set value. Esc cancels the edit.';
-  }
-
-  function guide(step) {
+  function paint(view) {
+    const { open, paused, how, step, report } = view;
+    toggle().ariaExpanded = open;
+    root.querySelector('[data-how-toggle]').ariaExpanded = how;
+    root.querySelector('#how').hidden = !how;
     const status = root.querySelector('[data-guide-status]');
-    guiding = true;
-    open();
-    for (const button of [...steps.children, ...root.querySelectorAll('[data-guide]')]) {
-      if ((button.dataset.step ?? button.dataset.guide) === step) button.setAttribute('aria-current', 'step');
-      else button.removeAttribute('aria-current');
+    if (status.textContent !== view.status) status.textContent = view.status;
+    for (const button of [...steps.children, ...root.querySelectorAll('[data-guide]')])
+      button.ariaCurrent = (button.dataset.step ?? button.dataset.guide) === step ? 'step' : null;
+    if (!open && !signal.aborted && panel.contains(document.activeElement)) toggle().focus({ preventScroll: true });
+    panel.hidden = !open;
+    if (!open || paused || report) clear();
+    if (!open) return list.replaceChildren();
+    for (const key of labels) part(key).textContent = view[key];
+    part('pause').ariaPressed = paused;
+    part('next').disabled = !view.canNext;
+    part('move').disabled = !view.canMove;
+    part('edit').disabled = !view.canEdit;
+    shortcuts.hidden = view.controls !== 'shortcuts';
+    steps.hidden = view.controls !== 'steps';
+    if (paused) for (const button of list.querySelectorAll('button')) {
+      button.disabled = true;
+      button.removeAttribute('aria-pressed');
     }
-    function explain(text) {
-      status.textContent = text;
-      if (!steps.hidden) hint.textContent = text;
-    }
-    if (step === 'filter') {
-      const all = root.querySelector('.task-filters [data-value="0"]');
-      const narrow = all.getAttribute('aria-pressed') === 'true';
-      const filter = narrow ? root.querySelector('.task-filters [data-value="2"]') : all;
-      const before = root.querySelectorAll('tr[data-task]').length;
-      filter.click();
-      const after = root.querySelectorAll('tr[data-task]').length;
-      explain(before === after ? 'No rows changed. Try clearing the search or changing a task’s status.'
-        : narrow ? 'Remove took rows out of the table. Choose Restore to bring them back.'
-        : 'Append brought rows back with their saved values.');
-      root.querySelector('.task-filters').scrollIntoView({ block: 'start', behavior: 'instant' });
-      return;
-    }
-    if (!taskName()) nextTask()?.click();
-    if (!taskName()) {
-      explain('No tasks are visible. Clear the filters or add a task first.');
-    } else if (step === 'edit') {
-      status.textContent = 'Save with Enter or cancel with Esc. Then try moving the row.';
-      editName();
-    } else if (step === 'move') {
-      const control = moveControl();
-      if (!control) {
-        explain('Show at least two tasks and choose Manual order to move a row.');
-        return;
+    if (!report) return;
+    part('summary').textContent = report.summary;
+    list.ariaLabel = report.heading;
+    const entries = !report.live ? report.commands : [...root.querySelectorAll('[data-inspect-label][data-node-id]')]
+      .filter(el => !el.closest('tr[data-selected="false"]') && el.checkVisibility())
+      .map(el => ({ node: el.dataset.nodeId, label: el.dataset.inspectLabel }));
+    list.replaceChildren(...entries.map(entry));
+    panel.scrollTop = 0;
+  }
+
+  function send(event, button, target) {
+    try {
+      const view = readPanel(wasm, event, Number(button?.dataset.position ?? 0));
+      if (!view) return;
+      paint(view);
+      const { effect, value } = view;
+      const row = root.querySelector('tr[data-task="' + value + '"]');
+      const field = row?.querySelector('.task-title');
+      switch (effect) {
+        case 'heading': return panel.querySelector('h2').focus({ preventScroll: true });
+        case 'guide': return scroll(root.querySelector('#how'), 'nearest');
+        case 'select': return field?.click();
+        case 'edit':
+          scroll(field, 'center');
+          field?.focus({ preventScroll: true });
+          return field?.select();
+        case 'up': case 'down':
+          row?.querySelector('[data-move="' + effect + '"]')?.click();
+          return view.step && scroll(field, 'nearest');
+        case 'filter':
+          root.querySelector('.task-filters [data-value="' + value + '"]')?.click();
+          return scroll(root.querySelector('.task-filters'), 'start');
+        case 'highlight':
+          clear();
+          list.querySelector('[aria-pressed]')?.removeAttribute('aria-pressed');
+          button.ariaPressed = true;
+          target.setAttribute('data-inspected', '');
+          return scroll(target, 'center');
+        case 'hidden': panel.scrollTop = 0; break;
       }
-      control.click();
-      explain('Select a Move command to locate the same row in its new position.');
-      taskName()?.scrollIntoView({ block: 'nearest', behavior: 'instant' });
+    } catch {
+      // A broken diagnostic bridge must never trigger a workspace resync.
+      clear();
+      list.replaceChildren();
+      shortcuts.hidden = steps.hidden = true;
+      for (const name of ['summary', 'hint']) part(name).textContent = part(name).dataset.fallback;
+      if (event === 'close' || event === 'toggle') panel.hidden = event === 'close';
+      toggle()?.setAttribute('aria-expanded', !panel.hidden);
     }
   }
 
-  function toggleGuide(show) {
-    root.querySelector('#how').hidden = !show;
-    root.querySelector('[data-how-toggle]').setAttribute('aria-expanded', String(show));
-    if (!show) {
-      guiding = false;
-      refresh();
-    }
-  }
-
-  function followGuideLink() {
-    if (signal.aborted || location.hash !== '#how' || !root.querySelector('#how')) return;
-    toggleGuide(true);
-    root.querySelector('#how').scrollIntoView({ block: 'nearest', behavior: 'instant' });
-  }
-  // The observer is connected just before the first render.
-  queueMicrotask(followGuideLink);
-  window.addEventListener('hashchange', followGuideLink, { signal });
-  root.addEventListener('click', event => {
-    const step = event.target.closest?.('[data-guide]');
-    if (step) return guide(step.dataset.guide);
-    if (event.target.closest?.('[data-how-toggle]')) return toggleGuide(root.querySelector('#how').hidden);
-    if (!event.target.closest?.('[data-inspector-toggle]')) return;
-    if (!panel.hidden) return close();
-    open();
-    panel.querySelector('h2').focus({ preventScroll: true });
-  }, { signal });
-  pause.addEventListener('click', () => setPaused(!paused), { signal });
-  steps.addEventListener('click', ({ target }) => {
-    if (target.dataset.step) guide(target.dataset.step);
-  }, { signal });
-  panel.querySelector('[data-inspector-close]').addEventListener('click', close, { signal });
+  const followLink = () => { if (!signal.aborted && location.hash === '#how') send('link'); };
+  queueMicrotask(followLink);
+  window.addEventListener('hashchange', followLink, { signal });
   document.addEventListener('keydown', event => {
-    if (event.key === 'Escape' && !panel.hidden && !event.defaultPrevented) close();
+    if (!panel.hidden && !event.defaultPrevented && !event.isComposing) send('key.' + event.key);
   }, { signal });
-  next.addEventListener('click', () => nextTask()?.click(), { signal });
-  move.addEventListener('click', () => moveControl()?.click(), { signal });
-  edit.addEventListener('click', editName, { signal });
-  list.addEventListener('click', event => {
-    const button = event.target.closest('button[data-target]');
-    if (!button || button.disabled || paused) return;
-    const target = lookup(button.dataset.target);
-    if (!target?.checkVisibility()) {
-      hint.textContent = 'This target is hidden in the current layout.';
-      panel.scrollTop = 0;
-      return;
-    }
-    clearTargets();
-    target.setAttribute('data-inspected', '');
-    list.querySelector('[aria-pressed]')?.removeAttribute('aria-pressed');
-    button.setAttribute('aria-pressed', 'true');
-    hint.textContent = !button.dataset.op ? 'This is a live element. Change the workspace to trace an update.'
-      : button.dataset.op === 'M'
-      ? 'The same element moved. Its browser state stayed intact.'
-      : 'The highlighted element received this command.';
-    target.scrollIntoView({ block: 'center', behavior: 'instant' });
+  document.addEventListener('click', ({ target }) => {
+    const button = target.closest?.('button[data-inspect],button[data-target]');
+    if (!button || button.disabled || (!root.contains(button) && !panel.contains(button))) return;
+    if (button.dataset.inspect) return send(button.dataset.inspect);
+    const node = lookup(button.dataset.target);
+    if (node?.checkVisibility()) send('locate', button, node);
+    else send('hidden');
   }, { signal });
-  signal.addEventListener('abort', close, { once: true });
-  return refresh;
+  signal.addEventListener('abort', () => send('close'), { once: true });
+  return () => { if (!panel.hidden || !root.querySelector('#how')?.hidden) send('patch'); };
 }

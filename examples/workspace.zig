@@ -674,6 +674,34 @@ pub export fn getInspectionBuffer() usize {
 pub export fn inspectRender() u32 {
     return inspector.summarize(.{ .mode = mode, .stream = output[0..output_len] }, &inspection) catch 0;
 }
+
+// Panel events have their own exchange so inspection cannot overwrite
+// the last patch, session or input bytes. Borrow until the next event.
+var inspection_panel = inspector.Panel{};
+var inspection_view: [4096]u8 = undefined;
+pub export fn getInspectorViewBuffer() usize {
+    return @intFromPtr(&inspection_view);
+}
+pub export fn inspectEvent(length: u32, detail: u32) u32 {
+    if (length == 0 or length > inspection_view.len) return 0;
+    var buffer: [max_tasks]usize = undefined;
+    const rows = displayOrder(&state, &buffer);
+    var context = inspector.Context{
+        .render = .{ .mode = mode, .stream = output[0..output_len] },
+        .manual = state.sort == .manual,
+        .filtered = state.filter != 0,
+        .visible = rows.len,
+    };
+    for (rows, 0..) |row, i| {
+        if (state.tasks[row].id != state.selected) continue;
+        context.selected = state.selected;
+        context.first = i == 0;
+        if (rows.len > 1) context.following = state.tasks[rows[(i + 1) % rows.len]].id;
+        break;
+    }
+    return inspection_panel.present(.{ .name = inspection_view[0..length], .detail = detail, .context = context }, &inspection_view) catch 0;
+}
+
 pub export fn getExchangeBuffer() usize {
     return @intFromPtr(&exchange);
 }
