@@ -13,6 +13,44 @@ pub const Guard = enum { always, if_body };
 pub const max_bytes = 4096;
 pub const max_requests = 16;
 
+/// Interaction metadata for one form control. The host owns the live value
+/// and supplies the previous flags, including any restored during hydration.
+pub const FormState = struct {
+    dirty: bool = false,
+    touched: bool = false,
+
+    pub const Event = enum(u32) { mount, edit, blur, reset, reset_canceled };
+
+    pub fn pristine(self: FormState) bool {
+        return !self.dirty;
+    }
+
+    pub fn transition(self: FormState, event: Event) FormState {
+        return switch (event) {
+            .mount, .reset_canceled => self,
+            .edit => .{ .dirty = true, .touched = self.touched },
+            .blur => .{ .dirty = self.dirty, .touched = true },
+            .reset => .{},
+        };
+    }
+};
+
+test "form state preserves independent edit and blur observations through reset and hydration" {
+    const initial = FormState{};
+    const blurred = initial.transition(.blur);
+    try std.testing.expect(blurred.pristine() and blurred.touched);
+    const edited = initial.transition(.edit);
+    try std.testing.expect(!edited.pristine() and !edited.touched);
+    const both = blurred.transition(.edit);
+    try std.testing.expectEqual(edited.transition(.blur), both);
+    for ([_]FormState{ initial, blurred, edited, both }) |state| {
+        try std.testing.expectEqual(state, state.transition(.mount));
+        try std.testing.expectEqual(state, state.transition(.reset_canceled));
+        try std.testing.expectEqual(initial, state.transition(.reset));
+        try std.testing.expectEqual(edited, state.transition(.reset).transition(.edit));
+    }
+}
+
 /// Decide how a delegated editor should handle a browser observation.
 /// The caller owns the draft, original value and DOM focus. No event data
 /// or string slices are retained. Tab and ordinary textarea line breaks

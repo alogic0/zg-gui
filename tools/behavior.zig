@@ -3,6 +3,7 @@
 const gui = @import("zg_gui");
 const Keyboard = gui.browser.Keyboard;
 const Dialog = gui.browser.Dialog;
+const FormState = gui.browser.FormState;
 const std = @import("std");
 
 var key_bytes: [Keyboard.max_key_bytes]u8 = undefined;
@@ -63,4 +64,13 @@ export fn dialog(event: u32, position: u32, facts: u32, length: u32, flags: u32)
         .related_outside = facts & 8 != 0,
         .key = if (kind == .key) key(length, flags) orelse return 0 else .{ .key = "" },
     }));
+}
+
+export fn formState(event: u32, previous: u32) u32 {
+    if (previous > 7) return 0;
+    const state = FormState{ .dirty = previous & 2 != 0, .touched = previous & 4 != 0 };
+    const next = state.transition(std.enums.fromInt(FormState.Event, event) orelse return 0);
+    return @as(u32, @intFromBool(next.pristine())) |
+        @as(u32, @intFromBool(next.dirty)) << 1 |
+        @as(u32, @intFromBool(next.touched)) << 2;
 }

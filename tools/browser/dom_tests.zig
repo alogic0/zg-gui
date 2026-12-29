@@ -1274,3 +1274,67 @@ test "browser dom: dialog without a close button reports dismissal and forgets d
         \\dom.dispose(); root.remove();
     );
 }
+
+test "browser dom: hydration and native resets preserve form ownership, values and cancellation" {
+    var guard = try Harness.getSession(std.testing.allocator, std.testing.io);
+    defer guard.deinit();
+    try guard.goto("/dom.js");
+    try guard.evalCheck(
+        \\const { createDomHost } = await import('/dom.js');
+        \\const root = document.createElement('main'); document.body.append(root);
+        \\root.innerHTML = `
+        \\  <form data-node-id="1">
+        \\    <input data-node-id="2" data-dirty="true" data-touched="true" value="Initial">
+        \\    <select data-node-id="3"><option>First</option><option>Second</option></select>
+        \\    <input type="reset">
+        \\  </form>
+        \\  <form><textarea>Other</textarea></form>
+        \\`;
+        \\const form = root.querySelector('form');
+        \\const [input, select, reset] = form.elements;
+        \\const other = root.querySelector('textarea');
+        \\const flags = el => ['pristine', 'dirty', 'touched'].map(name => el.getAttribute('data-' + name));
+        \\const pristine = ['true', null, null], edited = [null, 'true', 'true'];
+        \\input.value = 'Typed before hydration';
+        \\input.focus(); input.setSelectionRange(2, 5);
+        \\const dom = createDomHost({ root });
+        \\dom.hydrate(root.innerHTML);
+        \\assert.equal(root.querySelector('input'), input);
+        \\assert.deepEqual([input.value, input.selectionStart, input.selectionEnd], ['Typed before hydration', 2, 5]);
+        \\assert.deepEqual(flags(input), edited);
+        \\assert.deepEqual(flags(select), pristine);
+        \\assert.deepEqual(flags(reset), [null, null, null]);
+        \\select.selectedIndex = 1;
+        \\select.dispatchEvent(new Event('change', { bubbles: true }));
+        \\select.dispatchEvent(new Event('blur'));
+        \\other.dispatchEvent(new Event('input', { bubbles: true }));
+        \\assert.deepEqual(flags(select), edited);
+        \\dom.applyPatchStream('M\t3\t2\tbefore\n');
+        \\assert.equal(form.firstElementChild, select);
+        \\assert.deepEqual(flags(select), edited);
+        \\form.addEventListener('reset', e => e.preventDefault(), { once: true });
+        \\form.reset(); await Promise.resolve();
+        \\assert.equal(input.value, 'Typed before hydration');
+        \\assert.equal(select.selectedIndex, 1);
+        \\assert.deepEqual(flags(input), edited);
+        \\assert.deepEqual(flags(select), edited);
+        \\form.reset(); await Promise.resolve();
+        \\assert.equal(input.value, 'Initial');
+        \\assert.equal(select.selectedIndex, 0);
+        \\assert.deepEqual(flags(input), pristine);
+        \\assert.deepEqual(flags(select), pristine);
+        \\assert.deepEqual(flags(reset), [null, null, null]);
+        \\assert.deepEqual(flags(other), [null, 'true', null]);
+        \\form.reset();
+        \\input.value = 'New draft';
+        \\input.dispatchEvent(new Event('input', { bubbles: true }));
+        \\await Promise.resolve();
+        \\assert.equal(input.value, 'New draft');
+        \\assert.deepEqual(flags(input), [null, 'true', null]);
+        \\form.reset(); dom.dispose(); await Promise.resolve();
+        \\assert.deepEqual(flags(input), [null, 'true', null]);
+        \\select.dispatchEvent(new Event('change', { bubbles: true }));
+        \\assert.deepEqual(flags(select), pristine);
+        \\root.remove();
+    );
+}

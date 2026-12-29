@@ -138,16 +138,53 @@ export function createDomHost({ root, onStructure = () => {}, onPatch = () => {}
     }
   }
 
+  const controlSelector = 'input:not([type=button],[type=submit],[type=reset],[type=image]), textarea, select';
+  const formFlags = ['data-pristine', 'data-dirty', 'data-touched'];
+  const formEvent = { mount: 0, input: 1, change: 1, blur: 2, reset: 3, canceled: 4 };
+  const resets = new Map();
+
+  function updateControl(control, observation) {
+    const before = formFlags.reduce((bits, name, i) => bits | (control.getAttribute(name) === 'true') << i, 0);
+    const after = api.formState(observation, before);
+    if (![1, 2, 5, 6].includes(after)) throw new Error('Invalid form state');
+    formFlags.forEach((name, i) => {
+      if (after & (1 << i)) {
+        if (control.getAttribute(name) !== 'true') control.setAttribute(name, 'true');
+      } else if (control.hasAttribute(name)) control.removeAttribute(name);
+    });
+  }
+
   function applyFormStates(scope) {
-    const selector = 'input, textarea, select';
-    const controls = scope.matches?.(selector) ? [scope] : [];
-    controls.push(...scope.querySelectorAll(selector));
-    for (const control of controls) {
-      if (control.type === 'button' || control.type === 'submit' || control.type === 'reset') continue;
-      if (!control.hasAttribute('data-dirty') && !control.hasAttribute('data-touched') && !control.hasAttribute('data-pristine')) {
-        control.setAttribute('data-pristine', 'true');
-      }
-    }
+    if (scope.matches?.(controlSelector)) updateControl(scope, formEvent.mount);
+    for (const control of scope.querySelectorAll(controlSelector)) updateControl(control, formEvent.mount);
+  }
+
+  // Cancellation is only known after dispatch. Flush an accepted reset
+  // before an edit in the same task, so the deferred work cannot erase it.
+  function finishReset(form) {
+    const pending = resets.get(form);
+    if (!pending || pending.event.eventPhase !== 0) return;
+    resets.delete(form);
+    const observation = pending.event.defaultPrevented ? formEvent.canceled : formEvent.reset;
+    for (const control of pending.controls)
+      if (root.contains(control) && control.form === form) updateControl(control, observation);
+  }
+
+  function handleReset(event) {
+    const form = event.target;
+    if (!(form instanceof window.HTMLFormElement)) return;
+    finishReset(form);
+    const controls = [...form.elements].filter(el => root.contains(el) && el.matches(controlSelector));
+    resets.set(form, { event, controls });
+    // A native reset button can run a microtask checkpoint between listeners.
+    queueMicrotask(() => event.eventPhase ? window.setTimeout(() => finishReset(form), 0) : finishReset(form));
+  }
+
+  function handleControl(event) {
+    const control = event.target;
+    if (!control.matches?.(controlSelector) || !root.contains(control)) return;
+    finishReset(control.form);
+    updateControl(control, formEvent[event.type]);
   }
 
   const observedElements = new Set();
@@ -364,25 +401,6 @@ export function createDomHost({ root, onStructure = () => {}, onPatch = () => {}
     return true;
   }
 
-  function handleControlBlur(event) {
-    const target = event.target;
-    if (!target || !root.contains(target)) return;
-    if (target instanceof window.HTMLInputElement || target instanceof window.HTMLTextAreaElement || target instanceof window.HTMLSelectElement) {
-      if (target.type === 'button' || target.type === 'submit' || target.type === 'reset') return;
-      target.setAttribute('data-touched', 'true');
-    }
-  }
-
-  function handleControlInput(event) {
-    const target = event.target;
-    if (!target || !root.contains(target)) return;
-    if (target instanceof window.HTMLInputElement || target instanceof window.HTMLTextAreaElement || target instanceof window.HTMLSelectElement) {
-      if (target.type === 'button' || target.type === 'submit' || target.type === 'reset') return;
-      target.setAttribute('data-dirty', 'true');
-      target.removeAttribute('data-pristine');
-    }
-  }
-
   // Dialog decisions never store browser handles. Nested traps have separate openers.
   const openers = new WeakMap();
   const trapSelector = '[data-trap-focus="true"], dialog[open]';
@@ -472,9 +490,8 @@ export function createDomHost({ root, onStructure = () => {}, onPatch = () => {}
     if (trap && root.contains(trap)) remember(trap, event.relatedTarget);
   }
 
-  root.addEventListener('blur', handleControlBlur, { capture: true });
-  root.addEventListener('input', handleControlInput, { capture: true });
-  root.addEventListener('change', handleControlInput, { capture: true });
+  for (const name of ['input', 'change', 'blur']) root.addEventListener(name, handleControl, { capture: true });
+  root.addEventListener('reset', handleReset, { capture: true });
   root.addEventListener('keydown', handleKeyDown, { capture: true });
   root.addEventListener('focusin', handleFocusIn, { capture: true });
 
@@ -864,9 +881,9 @@ export function createDomHost({ root, onStructure = () => {}, onPatch = () => {}
   }
 
   function dispose() {
-    root.removeEventListener('blur', handleControlBlur, { capture: true });
-    root.removeEventListener('input', handleControlInput, { capture: true });
-    root.removeEventListener('change', handleControlInput, { capture: true });
+    for (const name of ['input', 'change', 'blur']) root.removeEventListener(name, handleControl, { capture: true });
+    root.removeEventListener('reset', handleReset, { capture: true });
+    resets.clear();
     root.removeEventListener('keydown', handleKeyDown, { capture: true });
     root.removeEventListener('focusin', handleFocusIn, { capture: true });
     if (resizeFrame !== null) window.cancelAnimationFrame(resizeFrame);

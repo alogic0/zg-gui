@@ -135,3 +135,25 @@ Pass the browser's composition flag on keydown and consume only keys with a
 non-native command. The application still validates values, decides which
 rows can move and owns the model. The adapter keeps the draft, performs
 focus operations and ignores events raised synchronously by a DOM patch.
+
+## Form interaction state
+
+`gui.browser.FormState` describes one control. Its `dirty` and `touched`
+flags are independent. A pristine field can already have been visited.
+
+```zig
+const initial = gui.browser.FormState{};
+const edited = initial.transition(.edit);
+const visited = edited.transition(.blur);
+const cleared = visited.transition(.reset);
+// cleared.pristine() is true and cleared.touched is false.
+```
+
+The host observes `input` and `change` as `.edit`, and focus departure as
+`.blur`. It reads the previous flags from the retained control's
+`data-dirty` and `data-touched` attributes. Zig returns the updated flags,
+including `data-pristine`. Mounting and canceled resets preserve the state.
+After a native form reset, the host waits for cancellation to be settled
+and applies the result only to controls still owned by that form and root.
+An edit in the same task first flushes the reset. Disposing the host drops
+queued updates. Field values, selection and validity stay browser-owned.
