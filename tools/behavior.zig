@@ -103,3 +103,10 @@ export fn routeEvent(event: u32, control: u32, flags: u32) u32 {
         .prevented = flags & 16 != 0,
     }));
 }
+
+export fn observedSize(length: u32, width: f64) u32 {
+    if (length > text_bytes.len) return 0;
+    const label = gui.browser.Breakpoints.choose(text_bytes[0..length], width) catch return 0;
+    @memmove(text_bytes[0..label.len], label);
+    return @intCast(label.len);
+}

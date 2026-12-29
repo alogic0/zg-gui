@@ -6,10 +6,11 @@ pub const addWebApp = @import("build_web.zig").addWebApp;
 pub const SiteFile = @import("build_web.zig").SiteFile;
 pub const addStaticSite = @import("build_web.zig").addStaticSite;
 
-fn templateImports(tokenizer: *std.Build.Dependency) [2]std.Build.Module.Import {
+fn templateImports(b: *std.Build, tokenizer: *std.Build.Dependency) [3]std.Build.Module.Import {
     return .{
         .{ .name = "html-tokenizer", .module = tokenizer.module("html-tokenizer") },
         .{ .name = "template-syntax", .module = tokenizer.module("template-syntax") },
+        .{ .name = "browser-breakpoints", .module = b.createModule(.{ .root_source_file = b.path("src/browser_breakpoints.zig") }) },
     };
 }
 
@@ -27,7 +28,7 @@ pub fn build(b: *std.Build) void {
     // Register this option before that pass validates command-line flags.
     const browser_path = b.option([]const u8, "test-browser-path", "Chrome or Chromium executable for all CDP tests");
     const tokenizer = b.dependency("zig_html_tokenizer", .{ .target = b.graph.host, .optimize = .safe });
-    const compiler_imports = templateImports(tokenizer);
+    const compiler_imports = templateImports(b, tokenizer);
     inline for (.{ "LICENSE", "NOTICE" }) |file| {
         b.getInstallStep().dependOn(&b.addInstallFile(tokenizer.path(file), "share/licenses/zig-html-tokenizer/" ++ file).step);
     }
@@ -57,7 +58,7 @@ pub fn build(b: *std.Build) void {
     // independently so cross-compilation never runs their executables.
     const check_tools = b.step("check-site-tools", "Check the static site tools for the selected target");
     const check_tokenizer = b.dependency("zig_html_tokenizer", .{ .target = target, .optimize = .safe });
-    const check_imports = templateImports(check_tokenizer);
+    const check_imports = templateImports(b, check_tokenizer);
     inline for (.{ "tools/template/main.zig", "tools/static_site.zig" }, .{ "zg-template", "zg-site" }) |path, name| {
         const check = b.addExecutable(.{
             .name = name,
@@ -120,7 +121,7 @@ pub fn build(b: *std.Build) void {
     const site_tests = b.step("test-site", "Test static site assembly");
     site_tests.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = site_module })).step);
     const test_tokenizer = b.dependency("zig_html_tokenizer", .{ .target = b.graph.host, .optimize = .debug });
-    const test_compiler_imports = templateImports(test_tokenizer);
+    const test_compiler_imports = templateImports(b, test_tokenizer);
     const tokenizer_tests = b.step("test-tokenizers", "Test the HTML tokenizer and template syntax utilities");
     for ([_][]const u8{ "syntax-types", "html-tokenizer", "template-syntax" }) |name| {
         const tests = b.addTest(.{ .root_module = test_tokenizer.module(name) });

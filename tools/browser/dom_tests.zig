@@ -1088,6 +1088,14 @@ test "observed sizes: queued delivery coalesces and stops for removed or dispose
         \\ emit(100); assert.equal(owner.getAttribute('data-size'),null); emit(900); await frame(); assert.equal(owner.dataset.size,'expanded');
         \\ emit(100); emit(900); await frame(); assert.equal(owner.dataset.size,'expanded');
         \\ emit(100); owner.remove(); await frame(); assert.equal(owner.dataset.size,'expanded'); root.append(owner);
+        \\ owner.dataset.observeSize='wide:800,narrow:400.5';
+        \\ for (const [width, expected] of [[400.25,'narrow'],[400.5,'standard'],[800,'wide']]) {
+        \\   emit(width); await frame(); assert.equal(owner.dataset.size,expected);
+        \\ }
+        \\ for (const invalid of ['narrow:bad','a:1,b:1','a:1,b:2,c:3','a'.repeat(1024)+':5']) {
+        \\   owner.dataset.observeSize=invalid; emit(1); await frame(); assert.equal(owner.dataset.size,'wide');
+        \\ }
+        \\ owner.dataset.observeSize='compact:200,expanded:600'; emit(600); await frame();
         \\ emit(100); owner.removeAttribute('data-observe-size'); await frame(); assert.equal(owner.dataset.size,'expanded');
         \\ owner.setAttribute('data-observe-size','compact:200,expanded:600'); emit(100); dom.dispose(); await frame();
         \\ assert.ok(disconnected); assert.equal(owner.dataset.size,'expanded');

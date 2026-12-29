@@ -206,35 +206,19 @@ export function createDomHost({ root, onStructure = () => {}, onPatch = () => {}
     }
   }
 
-  function parseBreakpoints(spec) {
-    return spec.split(',').map(part => {
-      const [name, widthStr] = part.split(':').map(s => s.trim());
-      const width = Number(widthStr);
-      return { name, width: Number.isFinite(width) ? width : 0 };
-    }).sort((a, b) => a.width - b.width);
-  }
-
   function handleResizeEntries(entries) {
     for (const entry of entries) {
       const target = entry.target;
       if (!(target instanceof window.HTMLElement)) continue;
       const spec = target.getAttribute('data-observe-size');
       if (!spec) continue;
-      const breakpoints = parseBreakpoints(spec);
-      const width = entry.contentRect.width;
-      let matchedSize = 'standard';
-      if (breakpoints.length === 1) {
-        matchedSize = width < breakpoints[0].width ? breakpoints[0].name : 'standard';
-      } else if (breakpoints.length >= 2) {
-        if (width < breakpoints[0].width) {
-          matchedSize = breakpoints[0].name;
-        } else if (width >= breakpoints[breakpoints.length - 1].width) {
-          matchedSize = breakpoints[breakpoints.length - 1].name;
-        } else {
-          matchedSize = 'standard';
-        }
+      const length = write(behavior.text, spec);
+      const n = api.observedSize(length, entry.contentRect.width);
+      if (!n || n > behavior.text.length) {
+        pendingSizes.delete(target);
+        continue;
       }
-      pendingSizes.set(target, { spec, size: matchedSize });
+      pendingSizes.set(target, { spec, size: decoder.decode(behavior.text.subarray(0, n)) });
     }
     if (pendingSizes.size && resizeFrame === null) resizeFrame = window.requestAnimationFrame(flushObservedSizes);
   }

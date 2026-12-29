@@ -2,6 +2,7 @@
 const std = @import("std");
 const html = @import("html-tokenizer");
 const syntax = @import("template-syntax");
+const Breakpoints = @import("browser-breakpoints").Breakpoints;
 const Allocator = std.mem.Allocator;
 const composition = @import("composition.zig");
 const filters = @import("svg_filters.zig");
@@ -336,6 +337,7 @@ const Compiler = struct {
         var has_values = false;
         var has_if = false;
         var has_visible = false;
+        var has_observe_size = false;
         var has_loop = false;
         for (node.attrs, 0..) |a, i| {
             const n = a.name.slice(c.input.source);
@@ -367,6 +369,15 @@ const Compiler = struct {
             if (std.mem.eql(u8, n, ":key")) {
                 if (!validPath(try c.value(a))) return c.reject(a.name.start, ":key requires an item field path");
                 continue;
+            }
+            if (oneOf(n, ":observe-size :container data-observe-size")) {
+                if (has_observe_size) return c.reject(a.name.start, "duplicate size observation");
+                has_observe_size = true;
+                const spec = try c.value(a);
+                if (n[0] == ':' or !std.mem.startsWith(u8, spec, "$")) {
+                    _ = Breakpoints.parse(spec) catch return c.reject(a.name.start, "expected one or two distinct size breakpoints such as compact:400,expanded:800");
+                }
+                if (n[0] == ':') continue;
             }
             if (n.len > 0 and n[0] == ':') {
                 // Reuse SuperHTML's directive recognition, but define GUI semantics here.
@@ -434,11 +445,6 @@ const Compiler = struct {
                             continue;
                         }
                     }
-                    continue;
-                } else if (std.mem.eql(u8, n, ":observe-size") or std.mem.eql(u8, n, ":container")) {
-                    const raw = try c.value(a);
-                    const trimmed = std.mem.trim(u8, raw, " \t\r\n");
-                    if (trimmed.len == 0) return c.reject(a.name.start, ":observe-size requires breakpoint specifications");
                     continue;
                 } else if (std.mem.eql(u8, n, ":layout-id")) {
                     const raw = try c.value(a);
@@ -1349,11 +1355,25 @@ test "observe-size and container directives emit data-observe-size attribute and
     defer std.testing.allocator.free(code);
     try std.testing.expect(std.mem.indexOf(u8, code, "data-observe-size=\\\"compact:400,expanded:800\\\"") != null);
 
-    try std.testing.expectError(error.InvalidTemplate, compile(std.testing.allocator, .{
-        .source = "<div :observe-size=\"\">Bad</div>",
-        .name = "bad_size.gui.html",
+    const alias = try compile(std.testing.allocator, .{
+        .source = "<div :container=\" wide:900,small:400.5 \"></div>",
+        .name = "container.gui.html",
         .diagnostic = &d,
-    }));
+    });
+    defer std.testing.allocator.free(alias);
+    try std.testing.expect(std.mem.indexOf(u8, alias, "data-observe-size=\\\"wide:900,small:400.5\\\"") != null);
+
+    for ([_][]const u8{
+        "<div :observe-size=\"\"></div>",
+        "<div :observe-size=\"compact:400px\"></div>",
+        "<div :container=\"small:100,large:100.0\"></div>",
+        "<div :container='bad\"name:400'></div>",
+        "<div data-observe-size=\"small:NaN\"></div>",
+        "<div :container=\"small:400\" :observe-size=\"small:500\"></div>",
+        "<div data-observe-size=\"small:400\" :container=\"small:500\"></div>",
+    }) |source| {
+        try std.testing.expectError(error.InvalidTemplate, compile(std.testing.allocator, .{ .source = source, .name = "bad_size.gui.html", .diagnostic = &d }));
+    }
 }
 
 test "layout-id, hydrate, and optimistic directives emit attributes and validate options" {
