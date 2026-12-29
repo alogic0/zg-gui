@@ -1,56 +1,33 @@
-// Example-owned preference, loaded before styles to avoid a light page flash.
+// The document owns this preference. The header also works if an app fails to start.
 (() => {
   const key = 'zg-gui.demo.theme';
-  const valid = value => value === 'light' || value === 'dark';
+  const root = document.documentElement;
   const read = () => {
-    try { const value = localStorage.getItem(key); return valid(value) ? value : 'light'; }
-    catch { return document.documentElement.dataset.theme || 'light'; }
+    try { return localStorage.getItem(key) === 'dark' ? 'dark' : 'light'; }
+    catch { return root.dataset.theme || 'light'; }
   };
   const paint = theme => {
-    document.documentElement.dataset.theme = theme;
-    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', theme === 'dark' ? '#171a23' : '#f7f8fa');
-  };
-  paint(read());
-
-  function bind({ root, app, action }) {
-    const controller = new AbortController();
-    const surface = () => app ? root.querySelector('[data-theme]') : document.documentElement;
-    const button = root.querySelector('.theme-toggle');
-    let observer;
-    const apply = theme => {
-      if (app && surface().dataset.theme !== theme) app.dispatch({ action });
-      observer?.takeRecords();
-      paint(theme);
-      if (!app) {
-        button.textContent = theme === 'dark' ? 'Light theme' : 'Dark theme';
-        button.setAttribute('aria-label', `Use ${theme === 'dark' ? 'light' : 'dark'} theme`);
-      }
-    };
-    const save = theme => {
-      paint(theme);
-      try { localStorage.setItem(key, theme); } catch { /* Themes still work without storage. */ }
-    };
-    apply(document.documentElement.dataset.theme);
-    if (app) {
-      observer = new MutationObserver(() => save(surface().dataset.theme));
-      observer.observe(root, { subtree: true, attributes: true, attributeFilter: ['data-theme'] });
-    } else {
-      button.addEventListener('click', () => {
-        const theme = surface().dataset.theme === 'dark' ? 'light' : 'dark';
-        apply(theme);
-        save(theme);
-      }, { signal: controller.signal });
+    root.dataset.theme = theme;
+    const dark = theme === 'dark';
+    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', dark ? '#171a23' : '#f7f8fa');
+    const button = document.querySelector('.theme-toggle');
+    if (button) {
+      button.textContent = dark ? 'Light theme' : 'Dark theme';
+      button.setAttribute('aria-label', dark ? 'Use light theme' : 'Use dark theme');
     }
-    window.addEventListener('storage', event => {
-      if (event.key === key || event.key === null) apply(read());
-    }, { signal: controller.signal });
-    window.addEventListener('pageshow', event => {
-      if (event.persisted) apply(read());
-    }, { signal: controller.signal });
-    return () => { observer?.disconnect(); controller.abort(); };
-  }
-  window.demoTheme = Object.freeze({ bind });
-  document.addEventListener('DOMContentLoaded', () => {
-    if (document.querySelector('[data-source-theme]')) bind({ root: document });
-  }, { once: true });
+  };
+  paint(read()); // Run in the head before styles load.
+  document.addEventListener('DOMContentLoaded', () => paint(root.dataset.theme), { once: true });
+  document.addEventListener('click', event => {
+    if (!event.target.closest?.('.theme-toggle')) return;
+    const theme = root.dataset.theme === 'dark' ? 'light' : 'dark';
+    paint(theme);
+    try { localStorage.setItem(key, theme); } catch { /* Local changes still work. */ }
+  });
+  window.addEventListener('storage', event => {
+    if (event.key === key || event.key === null) paint(read());
+  });
+  window.addEventListener('pageshow', event => {
+    if (event.persisted) paint(read());
+  });
 })();

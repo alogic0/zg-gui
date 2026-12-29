@@ -1,7 +1,6 @@
 import { mount } from './runtime.js';
 
 const root = document.querySelector('#app');
-const disposeTheme = window.demoTheme.bind({ root: document });
 try {
   const response = await fetch('./charts.wasm');
   if (!response.ok) throw new Error('Chart module could not load');
@@ -17,7 +16,7 @@ try {
   observer.observe(root.querySelector('.chart-canvas'));
   const controller = new AbortController();
   root.querySelector('form').addEventListener('submit', event => event.preventDefault(), { signal: controller.signal });
-  window.chartExample = Object.freeze({ ...app, wasm: instance.exports, dispose() { observer.disconnect(); controller.abort(); disposeTheme(); app.dispose(); } });
+  window.chartExample = Object.freeze({ ...app, wasm: instance.exports, dispose() { observer.disconnect(); controller.abort(); app.dispose(); } });
   root.removeAttribute('aria-busy');
 } catch (error) {
   root.textContent = 'The chart example could not start. Build the examples and reload.';

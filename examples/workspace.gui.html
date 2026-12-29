@@ -1,4 +1,4 @@
-<div class="workspace" data-theme="$theme" :style-vars="$font_style">
+<div class="workspace" :style-vars="$font_style">
   <a class="skip-link" href="#main">Skip to workspace</a>
   <aside class="sidebar" aria-label="Workspace navigation">
     <a class="brand" href="#overview">
@@ -35,29 +35,6 @@
     </div>
   </aside>
   <div class="workspace-body">
-    <header class="topbar">
-      <nav class="site-header" aria-label="Demo pages">
-        <a class="site-brand" href="index.html">zg-gui<span>Zig + WebAssembly</span></a>
-        <div class="site-nav">
-          <a href="index.html" aria-current="page">Showcase</a>
-          <a href="basics.html">Basics</a>
-          <a href="source.html">Source</a>
-          <a href="charts.html">Charts</a>
-        </div>
-      </nav>
-      <div class="topbar-actions">
-        <div class="font-size-controls" role="group" aria-label="Text size">
-          <button class="icon-button" :on-click="$actions.font_decrease" disabled="$font_decrease_disabled" aria-label="Decrease font size" title="Decrease font size">
-            A−
-          </button>
-          <output aria-label="Font size" aria-live="polite" :text="$font_size_label"></output>
-          <button class="icon-button" :on-click="$actions.font_increase" disabled="$font_increase_disabled" aria-label="Increase font size" title="Increase font size">
-            A+
-          </button>
-        </div>
-        <button class="theme-toggle" :on-click="$actions.theme" aria-label="$theme_label" :text="$theme_button"></button>
-      </div>
-    </header>
     <main id="main">
       <section class="project-header" id="overview" aria-labelledby="project-title">
         <div>
@@ -70,13 +47,24 @@
             Try editing a task, changing its status, or reordering it. Zig updates the page while keeping your other controls in place.
           </p>
         </div>
-        <div class="project-people">
-          <div class="avatar-stack" aria-label="Alex Kim, Jules Lee, and Morgan Reed">
-            <span class="avatar avatar-indigo">AK</span>
-            <span class="avatar avatar-peach">JL</span>
-            <span class="avatar avatar-sage">MR</span>
+        <div class="project-tools">
+          <div class="font-size-controls" role="group" aria-label="Workspace text size">
+            <button class="icon-button" :on-click="$actions.font_decrease" disabled="$font_decrease_disabled" aria-label="Decrease font size" title="Decrease font size">
+              A−
+            </button>
+            <output aria-label="Font size" aria-live="polite" :text="$font_size_label"></output>
+            <button class="icon-button" :on-click="$actions.font_increase" disabled="$font_increase_disabled" aria-label="Increase font size" title="Increase font size">
+              A+
+            </button>
           </div>
-          <span>Small team. Shared direction.</span>
+          <div class="project-people">
+            <div class="avatar-stack" aria-label="Alex Kim, Jules Lee, and Morgan Reed">
+              <span class="avatar avatar-indigo">AK</span>
+              <span class="avatar avatar-peach">JL</span>
+              <span class="avatar avatar-sage">MR</span>
+            </div>
+            <span>Small team. Shared direction.</span>
+          </div>
         </div>
       </section>
       <section class="metrics" aria-label="Project overview">

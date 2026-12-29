@@ -52,7 +52,6 @@ const State = struct {
     filter: u8 = 0,
     sort: enum { manual, priority, title } = .manual,
     query: Text(192) = .{},
-    dark: bool = false,
     font_size: u8 = 100,
     focus_revision: u32 = 0,
     activity: [max_activity]Activity = @splat(.{}),
@@ -60,7 +59,7 @@ const State = struct {
     next_activity: u32 = 1,
     notice: []const u8 = "Sample workspace.",
 };
-const Action = enum(u32) { select = 1, complete, filter, add, remove, up, down, theme, reset, clear, font_decrease, font_increase };
+const Action = enum(u32) { select = 1, complete, filter, add, remove, up, down, reset = 9, clear, font_decrease, font_increase };
 const Input = enum(u32) { search = 1, title, notes, status, priority, sort, owner };
 const owners = [_][]const u8{ "Alex Kim", "Jules Lee", "Morgan Reed" };
 const initials = [_][]const u8{ "AK", "JL", "MR" };
@@ -232,10 +231,6 @@ fn render(input: struct { candidate: State, mode: gui.patch.RenderMode }) u32 {
     var patches = gui.patch.Writer{ .output = &stream };
     var p = P{ .html = &html, .next = &next, .previous = if (input.mode == .patch) &snapshot else null, .patches = if (input.mode == .patch) &patches else null, .writing = input.mode == .full };
     template.project(&p, .{
-        .theme = @as([]const u8, if (s.dark) "dark" else "light"),
-        .theme_label = @as([]const u8, if (s.dark) "Use light theme" else "Use dark theme"),
-        .theme_button = @as([]const u8, if (s.dark) "Light theme" else "Dark theme"),
-        .dark = s.dark,
         .font_style = .{ .@"--font-scale" = s.font_size },
         .font_size_label = std.fmt.bufPrint(&font_size_label, "{d}%", .{s.font_size}) catch unreachable,
         .font_decrease_disabled = s.font_size <= 80,
@@ -279,7 +274,7 @@ fn render(input: struct { candidate: State, mode: gui.patch.RenderMode }) u32 {
             else => "2",
         }),
         .activity = activity[0..s.activity_len],
-        .actions = .{ .select = Action.select, .complete = Action.complete, .filter = Action.filter, .add = Action.add, .remove = Action.remove, .up = Action.up, .down = Action.down, .theme = Action.theme, .reset = Action.reset, .clear = Action.clear, .font_decrease = Action.font_decrease, .font_increase = Action.font_increase },
+        .actions = .{ .select = Action.select, .complete = Action.complete, .filter = Action.filter, .add = Action.add, .remove = Action.remove, .up = Action.up, .down = Action.down, .reset = Action.reset, .clear = Action.clear, .font_decrease = Action.font_decrease, .font_increase = Action.font_increase },
         .inputs = .{ .search = Input.search, .title = Input.title, .notes = Input.notes, .status = Input.status, .priority = Input.priority, .sort = Input.sort, .owner = Input.owner },
     });
     p.focus(.{ .owner = template.nodes.detail_title, .target = if (selected_index != null) template.nodes.detail_title else template.nodes.add_task, .revision = s.focus_revision });
@@ -356,12 +351,9 @@ pub export fn dispatch(action_id: u32, value: i32) u32 {
         },
         .font_decrease => next.font_size = @max(80, next.font_size - 10),
         .font_increase => next.font_size = @min(140, next.font_size + 10),
-        .theme => next.dark = !next.dark,
         .reset => {
-            const dark = next.dark;
             const font_size = next.font_size;
             next = seed();
-            next.dark = dark;
             next.font_size = font_size;
             next.notice = "Sample workspace restored.";
         },
@@ -614,7 +606,7 @@ test "workspace maximum escaped task collection admits full recovery" {
     try std.testing.expect(resync() > 0);
 }
 
-test "workspace sessions round trip bounded owned state without focus or theme" {
+test "workspace sessions round trip bounded owned state without focus" {
     var original = seed();
     original.len = max_tasks;
     original.next_id = max_tasks + 1;
@@ -623,7 +615,6 @@ test "workspace sessions round trip bounded owned state without focus or theme" 
     original.sort = .priority;
     original.font_size = 140;
     original.focus_revision = 88;
-    original.dark = true;
     var title: [192]u8 = @splat('"');
     var notes: [1024]u8 = @splat('"');
     for (&original.tasks, 0..) |*task, i| task.* = .{
@@ -659,7 +650,6 @@ test "workspace sessions round trip bounded owned state without focus or theme" 
     try std.testing.expectEqual(original.filter, restored.filter);
     try std.testing.expectEqual(original.font_size, restored.font_size);
     try std.testing.expectEqual(@as(u32, 0), restored.focus_revision);
-    try std.testing.expect(!restored.dark);
     try std.testing.expect(render(.{ .candidate = restored, .mode = .full }) > 0);
     try std.testing.expect(resync() > 0);
 }

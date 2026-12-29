@@ -1,11 +1,25 @@
 <!doctype html>
 <html lang="en">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>Shared startup example</title>
-  <link rel="stylesheet" href="demo-shared.css"><link rel="stylesheet" href="demo.css">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>zg-gui · Manifest startup</title>
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <script src="demo-theme.js"></script>
+  <link rel="stylesheet" href="demo-shared.css">
+  <link rel="stylesheet" href="demo.css">
 </head>
 <body>
-  <div id="app" data-zg-app="./startup.json" data-zg-error="The example could not start." aria-busy="true">Loading controls…</div>
+  <aside class="startup-guide">
+    <details>
+      <summary>How this example starts <span role="status"><span class="starting">Loading</span><span class="ready">Ready</span><span class="failed">Failed</span></span></summary>
+      <p>These are the <a href="basics.html">Basics</a> controls. Here the shared loader reads
+        <a href="startup.json">startup.json</a> to find the WebAssembly module and mount it in the declared element.</p>
+      <pre><code>&lt;div id="app" data-zg-app="./startup.json"&gt;&lt;/div&gt;
+&lt;script type="module" src="./auto-start.js"&gt;&lt;/script&gt;</code></pre>
+    </details>
+  </aside>
+  <div id="app" data-zg-app="./startup.json" data-zg-error="The controls could not load. Check your connection and reload, or open the Source walkthrough." aria-busy="true">Loading controls…</div>
   <script type="module" src="./auto-start.js"></script>
 </body>
 </html>

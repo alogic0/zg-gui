@@ -8,12 +8,11 @@ comptime {
 }
 const P = gui.Projection(template.snapshot_capacity + panels.snapshot_capacity);
 const Row = struct { id: u32, label: []const u8, input_label: []const u8 };
-const InputKind = enum(u32) { name = 1, theme = 2, channel = 3, secondary_channel = 4 };
+const InputKind = enum(u32) { name = 1, channel = 3, secondary_channel = 4 };
 const State = struct {
     count: u32 = 0,
     email: bool = true,
     secondary_email: bool = true,
-    dark: bool = false,
     details: bool = false,
     reversed: bool = false,
     extra: bool = false,
@@ -56,13 +55,11 @@ fn render(input: struct { next_state: State, mode: gui.patch.RenderMode }) u32 {
         .panels = PanelSlot{ .state = s },
         .name = s.name[0..s.name_len],
         .greeting = if (s.name_len == 0) "friend" else s.name[0..s.name_len],
-        .theme = @as([]const u8, if (s.dark) "dark" else "light"),
-        .theme_label = @as([]const u8, if (s.dark) "Light theme" else "Dark theme"),
         .details = s.details,
         .count = s.count,
         .email_action_label = @as([]const u8, if (s.hide_email) "Restore Email option" else "Remove Email option"),
         .rows = rows[0..if (s.extra) @as(usize, 3) else 2],
-        .actions = .{ .increment = Action.increment, .details = Action.details, .reverse = Action.reverse, .extra = Action.extra, .decrement = Action.decrement, .reset = Action.reset, .theme = Action.theme, .email_option = Action.email_option },
+        .actions = .{ .increment = Action.increment, .details = Action.details, .reverse = Action.reverse, .extra = Action.extra, .decrement = Action.decrement, .reset = Action.reset, .email_option = Action.email_option },
         .inputs = .{ .name = InputKind.name },
     });
     if (html.failed or stream.failed) {
@@ -113,7 +110,7 @@ const PanelSlot = struct {
             .selected = @as([]const u8, if (s.email) "email" else "sms"),
             .selection_label = @as([]const u8, if (s.email and s.hide_email) "Email — temporarily unavailable" else if (s.email) "Email" else "SMS"),
             .unavailable = s.email and s.hide_email,
-            .icon = @as([]const u8, if (s.dark) "icons.svg#link-active" else "icons.svg#link"),
+            .icon = "icons.svg#link",
             .inputs = .{ .channel = InputKind.channel },
             .options = options[0..if (s.hide_email) @as(usize, 1) else 2],
             .rows = rows[0..if (s.extra) @as(usize, 3) else 2],
@@ -136,7 +133,7 @@ pub export fn init() u32 {
 pub export fn resync() u32 {
     return render(.{ .next_state = state, .mode = .full });
 }
-const Action = enum(u32) { increment = 1, details = 2, reverse = 3, extra = 4, decrement, reset, theme, email_option };
+const Action = enum(u32) { increment = 1, details = 2, reverse = 3, extra = 4, decrement, reset, email_option = 8 };
 fn update(input: struct { action: u32, value: i32 }) u32 {
     _ = input.value;
     var next = state;
@@ -145,7 +142,6 @@ fn update(input: struct { action: u32, value: i32 }) u32 {
         .increment => next.count +|= 1,
         .decrement => next.count -|= 1,
         .reset => next.count = 0,
-        .theme => next.dark = !next.dark,
         .email_option => next.hide_email = !next.hide_email,
         .details => next.details = !next.details,
         .reverse => next.reversed = !next.reversed,
@@ -173,10 +169,6 @@ fn acceptInput(input: struct { kind: u32, length: u32 }) u32 {
             .secondary_channel => {
                 if (std.mem.eql(u8, value, "email")) next.secondary_email = true;
                 if (std.mem.eql(u8, value, "sms")) next.secondary_email = false;
-            },
-            .theme => {
-                if (std.mem.eql(u8, value, "true")) next.dark = true;
-                if (std.mem.eql(u8, value, "false")) next.dark = false;
             },
         }
     }
@@ -213,13 +205,13 @@ test "counter and disclosure changes never replace their ancestor" {
 test "counter bounds and reset preserve unrelated state with leaf patches" {
     _ = init();
     try std.testing.expectEqual(@as(u32, 0), dispatch(@backingInt(Action.decrement), 0));
-    _ = render(.{ .next_state = .{ .count = std.math.maxInt(u32), .dark = true, .details = true, .reversed = true }, .mode = .full });
+    _ = render(.{ .next_state = .{ .count = std.math.maxInt(u32), .details = true, .reversed = true }, .mode = .full });
     try std.testing.expectEqual(@as(u32, 0), dispatch(@backingInt(Action.increment), 0));
     _ = dispatch(@backingInt(Action.decrement), 0);
     try std.testing.expectEqual(std.math.maxInt(u32) - 1, state.count);
     _ = dispatch(@backingInt(Action.reset), 0);
     try std.testing.expectEqual(@as(u32, 0), state.count);
-    try std.testing.expect(state.dark and state.details and state.reversed);
+    try std.testing.expect(state.details and state.reversed);
     var expected: [64]u8 = undefined;
     try std.testing.expectEqualStrings(try std.fmt.bufPrint(&expected, "T\t{d}\t\"0\"\n", .{template.nodes.count}), output[0..output_len]);
     try std.testing.expectEqual(@as(u32, 0), dispatch(@backingInt(Action.reset), 0));

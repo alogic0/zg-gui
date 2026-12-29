@@ -2,7 +2,6 @@ import { mount } from './runtime.js';
 
 const root = document.querySelector('#app');
 const decode = new TextDecoder();
-const disposeTheme = window.demoTheme.bind({ root: document });
 try {
   const response = await fetch('./diagrams.wasm');
   if (!response.ok) throw new Error('Diagram module could not load');
@@ -54,7 +53,7 @@ try {
     if (button && root.contains(button)) void download(Number(button.dataset.download));
   }, { signal: controller.signal });
   root.querySelectorAll('form').forEach(form => form.addEventListener('submit', event => event.preventDefault(), { signal: controller.signal }));
-  window.diagramExample = Object.freeze({ ...app, wasm: exports, download, dispose() { controller.abort(); disposeTheme(); app.dispose(); } });
+  window.diagramExample = Object.freeze({ ...app, wasm: exports, download, dispose() { controller.abort(); app.dispose(); } });
   root.removeAttribute('aria-busy');
 } catch (error) {
   root.textContent = 'The diagram example could not start. Build with -Ddiagrams=true and reload.';

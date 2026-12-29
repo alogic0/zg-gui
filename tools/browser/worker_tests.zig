@@ -39,7 +39,7 @@ test "browser worker: zero-copy double-buffering recycling preserves bounded poo
         \\
         \\// Run 10,000 state transitions alternating actions
         \\for (let i = 0; i < 10000; i++) {
-        \\  // Action 1 is increment, Action 4 is decrement
+        \\  // Action 1 increments the counter and action 4 toggles a row.
         \\  await runner.handleMessage({ type: 'dispatch', action: (i % 2 === 0 ? 1 : 4), value: 0 });
         \\  assert.ok(lastBuffer);
         \\  // Recycle buffer back zero-copy
@@ -98,12 +98,15 @@ test "browser worker: identical DOM projection between worker-based host and mai
         \\  throw new Error('Projections mismatch after setInput');
         \\}
         \\
-        \\// 4: Toggle theme (action 7)
-        \\workerApp.dispatch({ action: 7 });
-        \\mainApp.dispatch({ action: 7 });
-        \\await new Promise(r => setTimeout(r, 50));
-        \\if (workerRoot.innerHTML !== mainRoot.innerHTML) {
-        \\  throw new Error('Projections mismatch after theme toggle');
+        \\// 4: Toggle third row (action 4)
+        \\const before = mainRoot.innerHTML;
+        \\workerApp.dispatch({ action: 4 });
+        \\mainApp.dispatch({ action: 4 });
+        \\const deadline = performance.now() + 5000;
+        \\while (workerRoot.innerHTML === before && performance.now() < deadline)
+        \\  await new Promise(requestAnimationFrame);
+        \\if (workerRoot.innerHTML === before || workerRoot.innerHTML !== mainRoot.innerHTML) {
+        \\  throw new Error('Projections mismatch after row toggle');
         \\}
         \\
         \\workerApp.dispose();
