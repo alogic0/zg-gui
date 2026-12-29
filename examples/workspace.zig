@@ -2,6 +2,7 @@
 const std = @import("std");
 const gui = @import("zg_gui");
 const template = @import("workspace_template");
+const inspector = @import("inspector.zig");
 const P = gui.Projection(template.snapshot_capacity + 1);
 const max_tasks = 24;
 const max_activity = 5;
@@ -71,6 +72,7 @@ var scratch: [131072]u8 = undefined;
 var output: [131072]u8 = undefined;
 var output_len: usize = 0;
 var mode: gui.patch.RenderMode = .full;
+var inspection: [1024]u8 = undefined;
 // Example-specific, versioned snapshot; never expose raw State bytes or pointers.
 var session_buffer: [32768]u8 = undefined;
 var session_prepared = false;
@@ -409,6 +411,14 @@ pub export fn getRenderLength() u32 {
 pub export fn getRenderMode() u32 {
     return @backingInt(mode);
 }
+// The caller borrows the summary until the next inspection. A zero length
+// signals failure and leaves the current render and snapshot untouched.
+pub export fn getInspectionBuffer() usize {
+    return @intFromPtr(&inspection);
+}
+pub export fn inspectRender() u32 {
+    return inspector.summarize(.{ .mode = mode, .stream = output[0..output_len] }, &inspection) catch 0;
+}
 pub export fn getExchangeBuffer() usize {
     return @intFromPtr(&exchange);
 }
@@ -530,6 +540,27 @@ pub export fn restoreSession(length: u32) u32 {
 fn inputForTest(kind: Input, value: []const u8) void {
     @memcpy(exchange[0..value.len], value);
     _ = setInput(@backingInt(kind), @intCast(value.len));
+}
+test "workspace inspection reports mounts and retained edits without touching output" {
+    _ = init();
+    try std.testing.expectEqual(@intFromPtr(&inspection), getInspectionBuffer());
+    const mounted_summary = inspection[0..inspectRender()];
+    try std.testing.expect(std.mem.startsWith(u8, mounted_summary, "{\"mode\":\"full\",\"bytes\":"));
+    try std.testing.expect(std.mem.endsWith(u8, mounted_summary, ",\"count\":0,\"commands\":[]}"));
+
+    const title = "Private draft 🧭";
+    inputForTest(.title, title);
+    const original = try std.testing.allocator.dupe(u8, output[0..output_len]);
+    defer std.testing.allocator.free(original);
+    const report = inspection[0..inspectRender()];
+    try std.testing.expect(std.mem.indexOf(u8, report, "\"op\":\"T\"") != null);
+    try std.testing.expect(std.mem.indexOf(u8, report, "\"op\":\"V\"") != null);
+    try std.testing.expect(std.mem.indexOf(u8, report, title) == null);
+    try std.testing.expectEqualStrings(original, output[0..output_len]);
+    try std.testing.expectEqualStrings(title, state.tasks[2].title.slice());
+
+    _ = dispatch(@backingInt(Action.up), 0);
+    try std.testing.expect(std.mem.indexOf(u8, inspection[0..inspectRender()], "\"op\":\"M\"") != null);
 }
 test "workspace edits and reorders emit leaf and move patches" {
     try std.testing.expect(init() > 0);

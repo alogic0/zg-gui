@@ -401,6 +401,7 @@ pub fn build(b: *std.Build) void {
     b.installFile("examples/controls.gui.html", "web/source/controls.gui.html");
     b.installFile("examples/panels.gui.html", "web/source/panels.gui.html");
     b.installFile("examples/workspace.zig", "web/source/workspace.zig");
+    b.installFile("examples/inspector.zig", "web/source/inspector.zig");
     b.installFile("examples/workspace.gui.html", "web/source/workspace.gui.html");
     b.installFile("examples/workspace-metric.gui.html", "web/source/workspace-metric.gui.html");
     const workspace_tests = b.addTest(.{
