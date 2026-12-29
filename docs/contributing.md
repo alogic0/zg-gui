@@ -47,9 +47,22 @@ request. Reproduce its required checks from the repository root.
 2. Record each new script in the [module inventory](../tools/browser_modules.zig)
    with a specific browser requirement. The same architecture command scans
    `web/` and `examples/web/` recursively for `.js`, `.mjs` and `.cjs`.
-   Missing, duplicate, unlisted or unjustified entries fail. Explain edits
-   to existing scripts in the pull request. Reviewers check whether the
-   decisions belong in Zig and whether failures cross a typed boundary.
+   Missing, duplicate, unlisted or unjustified entries fail. Mark scripts
+   loaded by the workspace as `.shared` or `.example` and update those
+   roles when changing the page's imports.
+
+   The [workspace rules](../tools/browser_boundary.zig) also scan edits to
+   existing `.example` scripts. CI flags unreviewed `let` and `var` bindings,
+   literal editing keys, text literals in common display assignments and
+   capitalized English phrases. Forward key observations to Zig and render
+   the returned view. Selectors and protocol diagnostics are allowed. To add
+   a mutable browser handle, document its owner in `browserBinding` and
+   add a fixture. Run `zig test tools/browser_modules.zig` to isolate failures.
+
+   The check scans tokens. It cannot infer object mutations, follow computed
+   strings or examine expressions inside template literals. Review changes to
+   existing scripts for decisions that belong in Zig and confirm failures
+   cross a typed boundary.
 3. Run `zig build test-all` with Chrome or Chromium installed. Both native
    tests and real browser tests must pass. A missing browser or a regression
    such as accepting an unknown patch command fails the CI job. The DOM
@@ -58,9 +71,11 @@ request. Reproduce its required checks from the repository root.
    `zig build test-browser -Dbrowser-filter='validates typed patch'`.
 
 After building, run `zig run tools/browser_modules.zig` for the same raw and
-gzip level 6 sizes the job summary shows for JavaScript and Wasm. Run
-`zig build bench` for snapshot timings. Review the combined
-cost of the assets used together. Measurement failures and size changes
+gzip level 6 sizes the job summary shows for JavaScript and Wasm. The
+workspace totals count each asset once. Page JavaScript includes the
+example scripts plus the shared theme and runtime imports. The combined
+figure adds Wasm, with each response compressed separately. Run
+`zig build bench` for snapshot timings. Measurement failures and size changes
 are advisory. GitHub branch rules control whether a failing job prevents
 merging. See [request 095](requests/095-architecture-checks.md) for scope.
 

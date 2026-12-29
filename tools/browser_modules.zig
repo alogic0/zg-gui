@@ -1,5 +1,6 @@
 //! Every browser module shipped by the repository needs a reviewable reason.
 const std = @import("std");
+const boundary = @import("browser_boundary.zig");
 const Module = struct {
     name: []const u8,
     why_browser: []const u8,
@@ -140,6 +141,15 @@ fn check(dir: std.Io.Dir, comptime allowed: []const Module, label: []const u8) !
         for (allowed, 0..) |module, index| {
             if (!std.mem.eql(u8, entry.path, module.name)) continue;
             if (std.mem.trim(u8, module.why_browser, " \n\t\r").len == 0) return error.MissingBrowserRationale;
+            if (module.workspace == .example) {
+                const source = try dir.readFileAlloc(std.testing.io, entry.path, std.testing.allocator, .limited(128 << 20));
+                defer std.testing.allocator.free(source);
+                if (boundary.inspect(module.name, source)) |issue| {
+                    const line = 1 + std.mem.count(u8, source[0..issue.offset], "\n");
+                    if (label.len > 0) std.debug.print("{s}/{s}:{d}: {s}\n", .{ label, entry.path, line, issue.message() });
+                    return error.WorkspaceBrowserBoundary;
+                }
+            }
             found[index] = true;
             break;
         } else {
@@ -160,6 +170,16 @@ test "reviewed runtime and example browser modules" {
         defer dir.close(std.testing.io);
         try check(dir, modules, path);
     }
+}
+
+test "a reviewed adapter must still pass the workspace checks after an edit" {
+    var tmp = std.testing.tmpDir(.{ .iterate = true });
+    defer tmp.cleanup();
+    const allowed = &[_]Module{.{ .name = "workspace.js", .workspace = .example, .why_browser = "Forward DOM events." }};
+    try tmp.dir.writeFile(std.testing.io, .{ .sub_path = "workspace.js", .data = "forward(event.key);" });
+    try check(tmp.dir, allowed, "");
+    try tmp.dir.writeFile(std.testing.io, .{ .sub_path = "workspace.js", .data = "if (event.key === 'Enter') save();" });
+    try std.testing.expectError(error.WorkspaceBrowserBoundary, check(tmp.dir, allowed, ""));
 }
 
 test "fail on missing modules, blank justifications and nested unreviewed scripts" {
