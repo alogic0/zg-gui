@@ -51,18 +51,26 @@ request. Reproduce its required checks from the repository root.
    loaded by the workspace as `.shared` or `.example` and update those
    roles when changing the page's imports.
 
-   The [workspace rules](../tools/browser_boundary.zig) also scan edits to
-   existing `.example` scripts. CI flags unreviewed `let` and `var` bindings,
-   literal editing keys, text literals in common display assignments and
-   capitalized English phrases. Forward key observations to Zig and render
-   the returned view. Selectors and protocol diagnostics are allowed. To add
-   a mutable browser handle, document its owner in `browserBinding` and
-   add a fixture. Run `zig test tools/browser_modules.zig` to isolate failures.
+   The [browser rules](../tools/browser_boundary.zig) scan every listed script,
+   including optional adapters, generated modules and examples outside the
+   workspace. The workspace role affects size reporting only. CI flags
+   unreviewed `let` and `var` declarations, literal editing and navigation
+   keys, text literals in common display assignments and capitalized English
+   phrases. Forward key observations to Zig and render the returned view.
+   Selectors, attribute lookups and protocol diagnostics are allowed.
+
+   To retain a mutable browser handle, explain its ownership in the module's
+   `why_browser` and add its name to that module's `bindings`. Each entry
+   permits one declaration. A second declaration needs a second entry, even
+   in another function. Renaming or removing a binding requires updating
+   the inventory. Add a failing fixture for each new rule and a passing one
+   for the browser operation it should permit. Run
+   `zig test tools/browser_modules.zig` to isolate failures.
 
    The check scans tokens. It cannot infer object mutations, follow computed
-   strings or examine expressions inside template literals. Review changes to
-   existing scripts for decisions that belong in Zig and confirm failures
-   cross a typed boundary.
+   strings, identify a change of purpose under an existing binding name
+   or examine expressions inside template literals. Review changes for
+   decisions that belong in Zig and confirm failures cross a typed boundary.
 3. Run `zig build test-all` with Chrome or Chromium installed. Both native
    tests and real browser tests must pass. A missing browser or a regression
    such as accepting an unknown patch command fails the CI job. The DOM
@@ -70,10 +78,13 @@ request. Reproduce its required checks from the repository root.
    commands. To isolate that test, run
    `zig build test-browser -Dbrowser-filter='validates typed patch'`.
 
-When changing the browser decisions exported by `tools/behavior.zig`, run
-`zig build update-behavior` and commit `web/behavior.wasm` with the Zig
-sources. This keeps direct copies of the web directory usable.
-`zig build check-architecture` compares the shipped file with a fresh build.
+After changing shared browser decisions, request shapes, exported behavior
+functions or the loader, run `zig build update-behavior`. Commit the resulting
+`web/behavior.js` and `web/behavior.wasm` alongside their sources. The Zig
+generator in `tools/browser_protocol.zig` derives the tables and function
+signatures from Zig and appends `tools/behavior_loader.js`. Keep the numeric
+wire tags contiguous and zero-based. Keep loader changes in the source file.
+`zig build check-architecture` compares both artifacts with a fresh build.
 From `tests/browser_assets`, run `zig build test` to verify the same bytes
 reach fixed and revisioned installations through both public build helpers.
 

@@ -4,6 +4,8 @@ const boundary = @import("browser_boundary.zig");
 const Module = struct {
     name: []const u8,
     why_browser: []const u8,
+    // One entry per declaration. Explain the browser ownership in why_browser.
+    bindings: []const []const u8 = &.{},
     // Scripts loaded by the default page, including its static imports.
     workspace: enum { shared, example, unused } = .unused,
 };
@@ -11,19 +13,70 @@ const Module = struct {
 const runtime = [_]Module{
     .{ .name = "auto-start.js", .why_browser = "Start declared applications when the DOM is ready." },
     .{ .name = "behavior.js", .workspace = .shared, .why_browser = "Instantiate shared Zig decisions and expose checked Wasm buffers." },
-    .{ .name = "browser-host.js", .why_browser = "Execute Zig requests using window and document APIs." },
-    .{ .name = "dom.js", .workspace = .shared, .why_browser = "Validate patch commands and apply them to live DOM nodes." },
-    .{ .name = "file-host.js", .why_browser = "Access browser-owned file handles and controls." },
+    .{
+        .name = "browser-host.js",
+        .why_browser = "Track live dialogs, host disposal and storage outcomes for Zig requests.",
+        .bindings = &.{ "dialogs", "disposed", "stored", "storage_error" },
+    },
+    .{
+        .name = "dom.js",
+        .workspace = .shared,
+        .why_browser = "Apply patches using focus and traversal targets, resize handles and a disposal guard.",
+        .bindings = &.{ "patchTextFocus", "disposed", "resizeObserver", "resizeFrame", "child" },
+    },
+    .{
+        .name = "file-host.js",
+        .why_browser = "Retain file operations, reader results, Blob URL and link handles until disposal.",
+        .bindings = &.{ "reads", "saves", "disposed", "reader", "value", "url", "link" },
+    },
     .{ .name = "local-datetime.js", .workspace = .shared, .why_browser = "Format instants using the browser's local timezone." },
-    .{ .name = "math-host.js", .why_browser = "Apply validated MathML to the document." },
-    .{ .name = "navigation.js", .why_browser = "Integrate browser history, scroll positions and link events." },
-    .{ .name = "node-registry.js", .workspace = .shared, .why_browser = "Retain live DOM references for Zig node IDs." },
-    .{ .name = "prepaint.js", .why_browser = "Apply presentation before browser paint and Wasm startup." },
-    .{ .name = "projection-worker.js", .why_browser = "Run Wasm inside a web worker and transfer results." },
-    .{ .name = "response-host.js", .why_browser = "Read Fetch streams and trigger Blob downloads with temporary object URLs." },
-    .{ .name = "runtime.js", .workspace = .shared, .why_browser = "Connect browser events, Wasm exports and host operations." },
-    .{ .name = "startup.js", .why_browser = "Mount applications declared by the host document." },
-    .{ .name = "worker-host.js", .why_browser = "Connect worker messages to the main-thread DOM." },
+    .{
+        .name = "math-host.js",
+        .why_browser = "Validate MathML trees using DOM counters and per-surface records. Deduplicate rejected payload diagnostics.",
+        .bindings = &.{ "hash", "i", "count", "disposed", "updates", "rejected", "record" },
+    },
+    .{
+        .name = "navigation.js",
+        .why_browser = "Keep History entries and pending scroll frames, resolve URLs and execute Zig navigation commands.",
+        .bindings = &.{ "routedPath", "routedStep", "routedEntry", "retry", "pending", "frame", "id", "next", "command" },
+    },
+    .{
+        .name = "node-registry.js",
+        .workspace = .shared,
+        .why_browser = "Retain live DOM references for Zig IDs and queue pending mutations during registry startup.",
+        .bindings = &.{ "identities", "ready", "pending" },
+    },
+    .{
+        .name = "prepaint.js",
+        .why_browser = "Resolve storage and media preferences before browser paint and Wasm startup.",
+        .bindings = &.{"theme"},
+    },
+    .{
+        .name = "projection-worker.js",
+        .why_browser = "Instantiate Wasm inside a worker and find pooled transfer buffers.",
+        .bindings = &.{ "wasm", "i", "wasmModule" },
+    },
+    .{
+        .name = "response-host.js",
+        .why_browser = "Buffer decoded chunks up to a Fetch stream byte limit and trigger Blob downloads.",
+        .bindings = &.{ "text", "remaining" },
+    },
+    .{
+        .name = "runtime.js",
+        .workspace = .shared,
+        .why_browser = "Keep Zig's lifecycle token and load Wasm bytes for direct and worker mounts.",
+        .bindings = &.{ "state", "bytes", "bytes" },
+    },
+    .{
+        .name = "startup.js",
+        .why_browser = "Hold mount completion, error counts and native host handles through setup and disposal.",
+        .bindings = &.{ "complete", "errorCount", "disposed", "gui", "browserHost", "mathHost", "fileHost", "native" },
+    },
+    .{
+        .name = "worker-host.js",
+        .why_browser = "Track worker readiness callbacks and the active worker handle.",
+        .bindings = &.{ "readyResolve", "readyReject", "actualWorker" },
+    },
 };
 
 const examples = [_]Module{
@@ -32,8 +85,18 @@ const examples = [_]Module{
     .{ .name = "demo.js", .why_browser = "Load the demo and bind browser controls." },
     .{ .name = "diagrams.js", .why_browser = "Mount the optional diagram example." },
     .{ .name = "workspace-inspector.js", .workspace = .example, .why_browser = "Observe and highlight DOM targets and forward inspector events." },
-    .{ .name = "workspace-session.js", .workspace = .example, .why_browser = "Mount the workspace and attach browser session hooks." },
-    .{ .name = "workspace.js", .workspace = .example, .why_browser = "Mount the workspace and handle browser drafts, focus, disclosure and drag events." },
+    .{
+        .name = "workspace-session.js",
+        .workspace = .example,
+        .why_browser = "Guard against reentrant DOM patching and retain a presentation writer.",
+        .bindings = &.{ "patching", "present" },
+    },
+    .{
+        .name = "workspace.js",
+        .workspace = .example,
+        .why_browser = "Retain native drag targets and forward browser draft, focus and disclosure events.",
+        .bindings = &.{ "source", "destination" },
+    },
 };
 
 const Size = struct {
@@ -143,21 +206,21 @@ fn check(dir: std.Io.Dir, comptime allowed: []const Module, label: []const u8) !
         if (entry.kind == .directory) continue;
         if (entry.kind != .file) return error.UnexpectedBrowserAsset;
         if (!isScript(entry.basename)) continue;
-        for (allowed, 0..) |module, index| {
-            if (!std.mem.eql(u8, entry.path, module.name)) continue;
-            if (std.mem.trim(u8, module.why_browser, " \n\t\r").len == 0) return error.MissingBrowserRationale;
-            if (module.workspace == .example) {
-                const source = try dir.readFileAlloc(std.testing.io, entry.path, std.testing.allocator, .limited(128 << 20));
-                defer std.testing.allocator.free(source);
-                if (boundary.inspect(module.name, source)) |issue| {
-                    const line = 1 + std.mem.count(u8, source[0..issue.offset], "\n");
-                    if (label.len > 0) std.debug.print("{s}/{s}:{d}: {s}\n", .{ label, entry.path, line, issue.message() });
-                    return error.WorkspaceBrowserBoundary;
+        matched: {
+            inline for (allowed, 0..) |module, index| {
+                if (std.mem.eql(u8, entry.path, module.name)) {
+                    if (std.mem.trim(u8, module.why_browser, " \n\t\r").len == 0) return error.MissingBrowserRationale;
+                    const source = try dir.readFileAlloc(std.testing.io, entry.path, std.testing.allocator, .limited(128 << 20));
+                    defer std.testing.allocator.free(source);
+                    if (boundary.inspect(module.bindings, source)) |issue| {
+                        const line = 1 + std.mem.count(u8, source[0..issue.offset], "\n");
+                        if (label.len > 0) std.debug.print("{s}/{s}:{d}: {s}\n", .{ label, entry.path, line, issue.message() });
+                        return error.BrowserBoundary;
+                    }
+                    found[index] = true;
+                    break :matched;
                 }
             }
-            found[index] = true;
-            break;
-        } else {
             if (label.len > 0) std.debug.print("Unreviewed module {s}/{s}. Record its browser requirement in tools/browser_modules.zig.\n", .{ label, entry.path });
             return error.UnreviewedBrowserModule;
         }
@@ -177,14 +240,37 @@ test "reviewed runtime and example browser modules" {
     }
 }
 
-test "a reviewed adapter must still pass the workspace checks after an edit" {
+test "an inventoried script must pass the same checks regardless of page role" {
     var tmp = std.testing.tmpDir(.{ .iterate = true });
     defer tmp.cleanup();
-    const allowed = &[_]Module{.{ .name = "workspace.js", .workspace = .example, .why_browser = "Forward DOM events." }};
-    try tmp.dir.writeFile(std.testing.io, .{ .sub_path = "workspace.js", .data = "forward(event.key);" });
+    const allowed = &[_]Module{
+        .{ .name = "workspace.js", .workspace = .example, .why_browser = "Forward DOM events." },
+        .{ .name = "runtime.mjs", .workspace = .shared, .why_browser = "Run the browser host." },
+        .{ .name = "optional.cjs", .why_browser = "Mount optional controls." },
+    };
+    for (allowed) |module| try tmp.dir.writeFile(std.testing.io, .{ .sub_path = module.name, .data = "forward(event.key);" });
     try check(tmp.dir, allowed, "");
-    try tmp.dir.writeFile(std.testing.io, .{ .sub_path = "workspace.js", .data = "if (event.key === 'Enter') save();" });
-    try std.testing.expectError(error.WorkspaceBrowserBoundary, check(tmp.dir, allowed, ""));
+    for (allowed) |module| {
+        for ([_][]const u8{ "if (event.key === 'Enter') save();", "let selected = 4;", "root.textContent = 'Failed';" }) |bad| {
+            try tmp.dir.writeFile(std.testing.io, .{ .sub_path = module.name, .data = bad });
+            try std.testing.expectError(error.BrowserBoundary, check(tmp.dir, allowed, ""));
+        }
+        try tmp.dir.writeFile(std.testing.io, .{ .sub_path = module.name, .data = "forward(event.key);" });
+    }
+}
+
+test "a browser binding exception stays with its reviewed module" {
+    var tmp = std.testing.tmpDir(.{ .iterate = true });
+    defer tmp.cleanup();
+    const allowed = &[_]Module{
+        .{ .name = "observer.js", .why_browser = "Retain a pending frame.", .bindings = &.{"frame"} },
+        .{ .name = "worker.js", .why_browser = "Forward worker messages." },
+    };
+    try tmp.dir.writeFile(std.testing.io, .{ .sub_path = "observer.js", .data = "let frame;" });
+    try tmp.dir.writeFile(std.testing.io, .{ .sub_path = "worker.js", .data = "postMessage(data);" });
+    try check(tmp.dir, allowed, "");
+    try tmp.dir.writeFile(std.testing.io, .{ .sub_path = "worker.js", .data = "let frame;" });
+    try std.testing.expectError(error.BrowserBoundary, check(tmp.dir, allowed, ""));
 }
 
 test "fail on missing modules, blank justifications and nested unreviewed scripts" {
