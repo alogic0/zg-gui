@@ -19,6 +19,7 @@ keep their DOM identity across updates and reordering.
 [Watch the interaction demo](docs/images/workspace-demo.webm) ·
 [Mobile screenshot](docs/images/workspace-mobile.png) ·
 [Dark theme](docs/images/workspace-dark.png) ·
+[DOM inspector](docs/images/workspace-inspector.png) ·
 [Source walkthrough](docs/workspace-showcase.md)
 
 ## Try the workspace
@@ -40,6 +41,12 @@ the same Zig state. Light/dark themes and a responsive layout work on desktop
 and mobile. Use **A− / A+** by the project title to scale workspace text
 from 80% to 140%. The site navigation stays in place.
 The three overview cards share one compiled template component.
+
+Open **DOM inspector** next to the text controls and choose **Edit task name**.
+Type a new name and select **Set text** to locate the updated row label.
+Then move the task and select **Move** to see which elements changed position.
+The inspector shows the commands from the latest render and their total byte
+count. [See how it works](docs/workspace-showcase.md#inspect-a-render).
 
 No account, backend, external assets, or runtime npm dependencies. Workspace
 changes survive page navigation and reloads within the same browser tab.
@@ -92,6 +99,7 @@ for the two-source example. Core-only builds keep the engine dependency unused.
 | --- | --- |
 | [site.zig](examples/site.zig) | Static navigation for all example pages |
 | [workspace.zig](examples/workspace.zig) | Owned state, validation, view derivation, actions, ABI, native tests |
+| [inspector.zig](examples/inspector.zig) | Bounded command summaries without input values |
 | [workspace.gui.html](examples/workspace.gui.html) | Workspace layout, forms, keyed task and activity lists |
 | [workspace-metric.gui.html](examples/workspace-metric.gui.html) | Reusable summary card and SVG status chart |
 | [workspace.css](examples/web/workspace.css) | Responsive layout, visual design, themes |

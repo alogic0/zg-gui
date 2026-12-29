@@ -37,6 +37,35 @@ activity while retaining the chosen theme and font size. The sample accepts at
 most 24 tasks; creation disables at capacity, and the status message explains
 how to continue.
 
+## Inspect a render
+
+1. Open **DOM inspector** beside the text controls. A fresh page shows the
+   byte length of the full HTML render. Choose **Edit task name** and type.
+2. Select **Set text** to locate the row label or **Set value** to locate
+   the input. The numeric ID corresponds to the element's `data-node-id`.
+3. Use **Move task up** or **Move task down** in Task details. Select a
+   **Move** command to locate a retained row. Removed nodes stay listed
+   with their buttons disabled.
+4. **Pause** freezes the list and clears highlights. Keep editing, then
+   **Resume** to see the latest render. Close the panel with **×** or **Esc**.
+
+![Workspace inspector after editing a task name](images/workspace-inspector.png)
+
+The inspector reports [commands](protocol.md) from the latest render that
+the host applied. Several commands can target one element. A value command
+can match what the user already typed, so the count can differ from the
+number of browser mutations. A valid empty patch shows zero commands.
+The panel shows the first 24 commands and counts the entire UTF-8 stream.
+
+The example's [Zig reader](../examples/inspector.zig) writes only the mode,
+byte length, command count, operation types and numeric node IDs to a separate
+1,024-byte buffer. The [browser view](../examples/web/workspace-inspector.js)
+checks the report, looks up targets inside the workspace and highlights
+them without moving input focus. It never reads text or form values for
+labels. It stores no history and skips inspection while closed or paused.
+The normal workspace session still saves edits. The inspector uses the
+existing `onPatch` callback and adds no public framework API.
+
 ## Basics and source navigation
 
 The build puts the same navigation above every example. All links remain
@@ -141,12 +170,12 @@ changes, reorder, filtering, creation, and dark theme.
 
 ## Measurements
 
-See the recorded verification in
-[request 042](requests/042-interactive-workspace-showcase.md). The artifact test
-prints the exact built WASM size, initial/observed linear memory, initial HTML
-length, and representative reorder command count/bytes. Observed linear memory
-is not a peak stack/heap profile, and native/browser test success is not consumer
-application acceptance.
+The [original measurements](requests/042-interactive-workspace-showcase.md)
+and the [inspector measurements](requests/099-live-dom-inspector.md) cover
+the example at different revisions. Run `zig run tools/browser_modules.zig`
+after building to see current asset sizes. The browser artifact test checks
+that reordering emits moves and the workspace stays within its initial
+linear memory allocation.
 
 ## Static hosting
 
