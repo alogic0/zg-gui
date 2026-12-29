@@ -65,14 +65,19 @@ number of browser mutations. A valid empty patch shows zero commands
 and brings back the list of live elements. Removed targets are disabled.
 The panel shows the first 24 commands and counts the entire UTF-8 stream.
 
-The example's [Zig reader](../examples/inspector.zig) writes only the mode,
-byte length, command count, operation types and numeric node IDs to a separate
-1,024-byte buffer. The [browser view](../examples/web/workspace-inspector.js)
-checks the report, looks up targets inside the workspace and highlights
-them without moving input focus. It never reads text or form values for
-labels. It stores no history and skips inspection while closed or paused.
-The normal workspace session still saves edits. The inspector uses the
-existing `onPatch` callback and adds no public framework API.
+The [Zig inspector](../examples/inspector.zig) chooses the next walkthrough
+action, enabled controls, labels and hints. Its private `inspectEvent` hook
+reads the event name and an optional one-based command index. It returns
+the length of a JSON view in the same 4 KiB buffer from
+`getInspectorViewBuffer()`. Read the result before the next event.
+The original `inspectRender()` summary still has its own 1,024-byte buffer.
+Neither hook replaces the render being inspected.
+
+The [browser adapter](../examples/web/workspace-inspector.js) validates the
+view, looks up targets inside the workspace and highlights them without
+moving input focus. It uses structural selectors for labels and never copies
+task text. It stores no history. Closing or pausing the inspector skips
+command reporting while the workspace continues saving edits.
 
 ## Basics and source navigation
 
@@ -98,13 +103,17 @@ draft. Retained rows keep their drafts.
 - [workspace-metric.gui.html](../examples/workspace-metric.gui.html) is invoked
   three times with independent typed views. One instance includes a derived SVG
   distribution of to-do, active, and completed tasks.
-- [workspace.js](../examples/web/workspace.js) connects browser drafts, focus,
-  keyboard events, menus and drag handles to the mounted app. Zig generates
-  each input kind from a stable task ID and a field tag, then checks both on
-  commit. A DOM move can trigger browser focus and change events. The session
-  adapter marks the patch in progress so these events cannot submit a draft
-  or replace the current inspection report. The example exposes
-  `window.workspace` for browser tests and removes listeners on disposal.
+- [workspace.js](../examples/web/workspace.js) retains browser drafts and drag
+  handles. It sends events and control state to Zig via the private `rowEvent`
+  hook. A 64-byte buffer from `getRowBuffer()` holds the event name and then
+  a JSON command to consume before the next event. Zig uses
+  [`gui.browser.Edit.decide`](browser-requests.md#editing-a-browser-control),
+  chooses the selected row and focus target, and tracks open notes by task ID.
+  On commit it checks the task ID and field tag encoded in the input kind.
+  The browser executes commands such as focus, select and blur. The session
+  adapter marks patches in progress so events caused by DOM moves cannot
+  resubmit drafts. The example exposes `window.workspace` for browser tests
+  and removes listeners on disposal.
 - [site.zig](../examples/site.zig) emits the header outside each mount, including
   relative links and the current page marker. Text sizing stays in the workspace.
 - [demo-theme.js](../examples/web/demo-theme.js) restores the saved theme before
@@ -119,8 +128,8 @@ draft. Retained rows keep their drafts.
 
 [workspace-session.js](../examples/web/workspace-session.js) instantiates the
 example WASM and uses the public `mount` API. Its adapter saves admitted Zig
-state synchronously after dispatch/input, before navigation can discard the
-instance. A new instance restores the snapshot before its initial full render.
+state synchronously in `onPatch`, before navigation can discard the instance.
+A new instance restores the snapshot before its initial full render.
 The key is `zg-gui.workspace.session:` plus the example base pathname, so static
 subpath installations do not overwrite each other. Storage errors keep editing
 usable and show that changes may be lost; malformed data loads the sample with
@@ -134,10 +143,18 @@ These exports are internal to this example, not supported framework APIs:
 - `restoreSession(length)` validates bytes already copied into that buffer and
   prepares the next `init()`. It returns one on success or zero on failure and
   rejects calls after mounting. All admitted text is copied into owned state.
+- `getSessionTextBuffer()` / `getSessionTextCapacity()` expose 43,692 bytes
+  for Base64 text. `saveStored()` encodes the binary snapshot and returns the
+  text length. `restoreStored(length)` decodes and validates it before mount.
+- `sessionFeedback(result)` reuses the text buffer for a UTF-8 status message
+  after a storage write. Pass zero for unavailable or one for success. Copy
+  the returned number of bytes before reusing the buffer. A failed restore
+  stays visible through empty patches until the first nonempty update.
 
 The `ZGW1` binary format encodes bounded integers, length-prefixed UTF-8 text,
 explicit enum tags, task order and activity. No raw memory, pointers, render
-snapshots or focus commands are serialized. Task codes are derived from IDs.
+snapshots or focus commands are serialized. Open notes and inspector state
+are temporary. Task codes are derived from IDs.
 Theme is restored separately, while font size, selection, filter, sort and
 search belong to the workspace snapshot. Unsupported versions, trailing or
 truncated data, duplicate keys, invalid references and invalid values are
@@ -182,9 +199,10 @@ recording of the original side-panel layout.
 
 ## Measurements
 
-The [original measurements](requests/042-interactive-workspace-showcase.md)
-and the [inline editing measurements](requests/101-inline-workspace.md) cover
-the example at different revisions. Run `zig run tools/browser_modules.zig`
+Compare the [original example](requests/042-interactive-workspace-showcase.md),
+[inline editing](requests/101-inline-workspace.md) and
+[typed workspace decisions](requests/102-typed-workspace-decisions.md#measurements).
+Run `zig run tools/browser_modules.zig`
 after building to see current asset sizes. The browser artifact test checks
 that reordering emits moves and the workspace stays within its initial
 linear memory allocation.
@@ -194,6 +212,12 @@ linear memory allocation.
 The [live workspace](https://alogic0.github.io/zg-gui/) runs from a static
 GitHub Pages artifact. Under Settings → Pages, select GitHub Actions as the
 source. Allow only the `main` branch in the `github-pages` environment.
+
+The site builder derives one version from the workspace HTML, styles,
+templates, example Zig sources and three JavaScript adapters. It applies that
+version to the workspace asset URLs, including module imports and Wasm.
+Changing a workspace source invalidates those cached files together.
+The version query leaves the tab's pathname-based storage key unchanged.
 
 [Framework checks](../.github/workflows/ci.yml) builds the examples with
 diagrams enabled, runs architecture, native and browser checks and tests

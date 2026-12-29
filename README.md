@@ -97,18 +97,22 @@ for the two-source example. Core-only builds keep the engine dependency unused.
 | File | Responsibility |
 | --- | --- |
 | [site.zig](examples/site.zig) | Static navigation for all example pages |
-| [workspace.zig](examples/workspace.zig) | Owned state, validation, view derivation, actions, ABI, native tests |
-| [inspector.zig](examples/inspector.zig) | Bounded command summaries without input values |
+| [workspace.zig](examples/workspace.zig) | State, validation, row and focus decisions, session format and feedback |
+| [inspector.zig](examples/inspector.zig) | Walkthrough state, controls and bounded command summaries without input values |
 | [workspace.gui.html](examples/workspace.gui.html) | Workspace layout, forms, keyed task and activity lists |
 | [workspace-metric.gui.html](examples/workspace-metric.gui.html) | Reusable summary card and SVG status chart |
 | [workspace.css](examples/web/workspace.css) | Responsive layout, visual design, themes |
-| [workspace.js](examples/web/workspace.js) | Browser drafts, focus, menus and drag events |
-| [workspace-inspector.js](examples/web/workspace-inspector.js) | DOM inspector and interactive walkthrough |
+| [workspace.js](examples/web/workspace.js) | Browser drafts, events, focus operations and drag handles |
+| [workspace-session.js](examples/web/workspace-session.js) | Mounting, bounded buffer access and tab storage |
+| [workspace-inspector.js](examples/web/workspace-inspector.js) | View validation, DOM updates and element highlighting |
 | [workspace_tests.zig](tools/browser/workspace_tests.zig) | Browser checks for the WASM workspace, DOM identity, and focus |
 
 `zig build` produces the complete static site in **zig-out/web**. All application
 assets use relative paths, including beneath a repository subpath. See the
 [showcase guide](docs/workspace-showcase.md) for hosting and reproducible checks.
+
+Use [`gui.browser.Edit.decide`](docs/browser-requests.md#editing-a-browser-control)
+to test keyboard and edit behavior in native Zig without a browser.
 
 For applications that keep the UI mounted across routes, the optional
 [navigation adapter](docs/browser-navigation.md) handles Back, Forward,
