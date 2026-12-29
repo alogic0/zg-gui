@@ -9,6 +9,8 @@ async function loadBehavior() {
   const response = await fetch(url, { redirect: 'error' });
   if (!response.ok) throw new Error('Browser behavior Wasm failed: ' + response.status);
   const { instance: { exports: api } } = await WebAssembly.instantiate(await response.arrayBuffer());
+  for (const name of ['matches', 'rove', 'dialog', 'formState', 'windowSlice'])
+    if (typeof api[name] !== 'function') throw new Error('Missing behavior export: ' + name);
   const key = new Uint8Array(api.memory.buffer, api.keyBuffer(), api.keyCapacity());
   const text = new Uint8Array(api.memory.buffer, api.textBuffer(), api.textCapacity());
   return { api, key, text };
@@ -39,26 +41,17 @@ function toText(payload) {
 }
 
 export function calculateWindowSlice({ scrollTop = 0, viewportHeight = 0, itemHeight = 40, totalItems = 0, overscan = 3 } = {}) {
-  if (itemHeight <= 0 || totalItems <= 0) {
+  if (behavior.error) throw behavior.error;
+  const uint = n => Number.isInteger(n) && n >= 0 && n <= 0xffffffff;
+  if (!uint(totalItems) || !uint(overscan) || ![scrollTop, viewportHeight, itemHeight].every(Number.isFinite))
     return { startIndex: 0, endIndex: 0, topSpacer: 0, bottomSpacer: 0, totalHeight: 0 };
-  }
-  const totalHeight = Math.min(totalItems * itemHeight, 0x7fffffff);
-  const visibleStart = Math.floor(scrollTop / itemHeight);
-  const visibleCount = Math.ceil(viewportHeight / itemHeight);
-  const start = Math.max(0, visibleStart > overscan ? visibleStart - overscan : 0);
-  const clampedStart = Math.min(start, totalItems);
-  const rawEnd = visibleStart + visibleCount + overscan;
-  const end = Math.min(totalItems, rawEnd);
-  const clampedEnd = Math.max(clampedStart, end);
-  const topSpacer = clampedStart * itemHeight;
-  const bottomSpacer = (totalItems - clampedEnd) * itemHeight;
-  return {
-    startIndex: clampedStart,
-    endIndex: clampedEnd,
-    topSpacer,
-    bottomSpacer,
-    totalHeight,
-  };
+  const { api } = behavior;
+  const address = api.windowSlice(scrollTop, viewportHeight, itemHeight, totalItems, overscan);
+  const [startIndex, endIndex, topSpacer, bottomSpacer, totalHeight] = new Float64Array(api.memory.buffer, address, 5);
+  if (!uint(startIndex) || !uint(endIndex) || startIndex > endIndex || endIndex > totalItems ||
+      ![topSpacer, bottomSpacer, totalHeight].every(n => Number.isFinite(n) && n >= 0 && n <= 0xffffffff))
+    throw new Error('Invalid window slice');
+  return { startIndex, endIndex, topSpacer, bottomSpacer, totalHeight };
 }
 
 // Only this module writes the DOM after initialization. Hooks bind host-owned

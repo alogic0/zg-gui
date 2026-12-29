@@ -74,3 +74,18 @@ export fn formState(event: u32, previous: u32) u32 {
         @as(u32, @intFromBool(next.dirty)) << 1 |
         @as(u32, @intFromBool(next.touched)) << 2;
 }
+
+// Copy all five values before the next call. Converting u32 indices to
+// doubles is exact, and lets the host read one aligned result.
+var slice: [5]f64 = undefined;
+export fn windowSlice(top: f64, height: f64, row: f64, count: u32, overscan: u32) usize {
+    const result = gui.Window.calculatePixels(.{
+        .scroll_top = top,
+        .viewport_height = height,
+        .item_height = row,
+        .total_items = count,
+        .overscan = overscan,
+    }) catch gui.Window.PixelSlice{};
+    slice = .{ @floatFromInt(result.start_index), @floatFromInt(result.end_index), result.top_spacer, result.bottom_spacer, result.total_height };
+    return @intFromPtr(&slice);
+}

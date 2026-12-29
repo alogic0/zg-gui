@@ -1338,3 +1338,33 @@ test "browser dom: hydration and native resets preserve form ownership, values a
         \\root.remove();
     );
 }
+
+test "browser dom: viewport slicing includes partially visible rows and keeps independent results" {
+    var guard = try Harness.getSession(std.testing.allocator, std.testing.io);
+    defer guard.deinit();
+    try guard.goto("/dom.js");
+    try guard.evalCheck(
+        \\const { calculateWindowSlice } = await import('/dom.js');
+        \\const windowAt = options => calculateWindowSlice({
+        \\  scrollTop: 41, viewportHeight: 40, itemHeight: 40, totalItems: 20, overscan: 0, ...options
+        \\});
+        \\const shape = s => [s.startIndex, s.endIndex, s.topSpacer, s.bottomSpacer, s.totalHeight];
+        \\const initial = windowAt({});
+        \\assert.deepEqual(shape(initial), [1, 3, 40, 680, 800]);
+        \\assert.deepEqual(shape(windowAt({ scrollTop: 40.5 })), [1, 3, 40, 680, 800]);
+        \\assert.deepEqual(shape(windowAt({ scrollTop: 10.75, itemHeight: 10.5, viewportHeight: 10.5 })), [1, 3, 10.5, 178.5, 210]);
+        \\assert.deepEqual(shape(windowAt({ scrollTop: 0, itemHeight: 1, totalItems: 0xffffffff })), [0, 40, 0, 0xffffffff - 40, 0xffffffff]);
+        \\assert.deepEqual(shape(windowAt({ scrollTop: -10 })), [0, 1, 0, 760, 800]);
+        \\assert.deepEqual(shape(windowAt({ scrollTop: 40 })), [1, 2, 40, 720, 800]);
+        \\assert.deepEqual(shape(windowAt({ scrollTop: 799 })), [19, 20, 760, 0, 800]);
+        \\assert.deepEqual(shape(windowAt({ scrollTop: 801 })), [20, 20, 800, 0, 800]);
+        \\for (const invalid of [
+        \\  { totalItems: 0 }, { itemHeight: 0 }, { itemHeight: -1 }, { viewportHeight: -1 },
+        \\  { scrollTop: NaN }, { viewportHeight: Infinity }, { totalItems: 1.5 },
+        \\  { totalItems: Number.MAX_SAFE_INTEGER + 1 }, { totalItems: 107374183 }
+        \\]) assert.deepEqual(shape(windowAt(invalid)), [0, 0, 0, 0, 0]);
+        \\assert.deepEqual(shape(calculateWindowSlice({ viewportHeight: 80, totalItems: 20 })), [0, 5, 0, 600, 800]);
+        \\assert.deepEqual(shape(initial), [1, 3, 40, 680, 800]);
+        \\assert.deepEqual(Object.keys(initial).sort(), ['bottomSpacer','endIndex','startIndex','topSpacer','totalHeight']);
+    );
+}

@@ -3,6 +3,7 @@
 For template authoring, start with [compiled GUI templates](templates.md) and
 the [demo layout](../examples/demo.gui.html). The projection API below remains
 available for handwritten renderers and generated code uses the same lifecycle.
+For fixed-height lists, see [virtual scrolling](window.md).
 
 ## Importing the package
 
