@@ -20,6 +20,10 @@ Observed breakpoint updates outside observer delivery are verified under
   [runtime decisions](requests/105-runtime-decisions.md) extend this to
   event dispatch, recovery, navigation, hydration and formatting.
 
+- [x] [Native interactions](native-interactions.md) for dialog focus,
+  modal drawers, disclosure menus and file drops under
+  [request 109](requests/109-native-interactions.md).
+
 - [x] Optional [browser responses](browser-responses.md) for bounded UTF-8
   decoding and Blob downloads under
   [request 096](requests/096-browser-responses.md).

@@ -132,6 +132,9 @@ For applications that keep the UI mounted across routes, the optional
 [navigation adapter](docs/browser-navigation.md) handles Back, Forward,
 draft guards and scroll restoration after asynchronous rendering.
 
+Use the [native interactions adapter](docs/native-interactions.md) for
+dialog focus, disclosure menus, modal drawers and single-file drops.
+
 The optional [response helpers](docs/browser-responses.md) decode bounded
 UTF-8 streams and trigger browser downloads from Blobs.
 

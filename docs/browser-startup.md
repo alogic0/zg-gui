@@ -47,6 +47,10 @@ Select `.navigation = true` to install the [navigation adapter](browser-navigati
 The application creates its own navigation owner after mounting. This feature
 leaves the startup manifest unchanged.
 
+Select `.interactions = true` to install the [native interactions adapter](native-interactions.md).
+Create the host before the first patch and call its `sync` method after
+each complete patch. The application owns disposal and dismissal callbacks.
+
 Select `.responses = true` to install the [response helpers](browser-responses.md)
 for streamed UTF-8 decoding and Blob downloads. Applications import this
 module directly. The manifest stays unchanged.
