@@ -73,6 +73,10 @@ pub export fn formState(event: u32, previous: u32) u32 {
     return next.flags();
 }
 
+pub export fn interaction(event: u32, facts: u32) u32 {
+    return @backingInt(gui.browser.Interactions.fromWire(event, facts));
+}
+
 // Copy all five values before the next call. Converting u32 indices to
 // doubles is exact, and lets the host read one aligned result.
 var slice: [5]f64 = undefined;

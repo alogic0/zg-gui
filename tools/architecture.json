@@ -29,6 +29,7 @@
       {"name": "browser-keyboard", "root": "src/browser_keyboard.zig"},
       {"name": "browser-dialog", "root": "src/browser_dialog.zig"},
       {"name": "browser-files", "root": "src/browser_files.zig"},
+      {"name": "browser-interactions", "root": "src/browser_interactions.zig"},
       {"name": "browser-motion", "root": "src/browser_motion.zig"},
       {"name": "browser-reconcile", "root": "src/browser_reconcile.zig"},
       {"name": "browser-datetime", "root": "src/browser_datetime.zig"},

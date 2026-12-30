@@ -9,6 +9,7 @@ const required = Object.freeze({
   rove:5,
   dialog:5,
   formState:2,
+  interaction:2,
   windowSlice:5,
   routeEvent:3,
   observedSize:2,
@@ -27,6 +28,7 @@ const required = Object.freeze({
 });
 export const protocol = Object.freeze({
   formFlags:Object.freeze([1,2,5,6,]),
+  interactionEvent:Object.freeze({__proto__:null,sync:0,dismiss:1,summary:2,activate:3,outside:4,drawer:5,drawer_click:6,dragenter:7,dragover:8,dragleave:9,drop:10,pick:11,restore:12}),
   dialogEvent:Object.freeze({__proto__:null,open:0,focus_in:1,key:2,close:3}),
   dialogPosition:Object.freeze({__proto__:null,outside:0,first:1,last:2,single:3,inside:4}),
   formEvent:Object.freeze({__proto__:null,mount:0,edit:1,blur:2,reset:3,reset_canceled:4}),
@@ -35,6 +37,7 @@ export const protocol = Object.freeze({
   dateMode:Object.freeze({__proto__:null,field:0,instant:1,label:2,dated_label:3}),
   hydrationMode:Object.freeze({__proto__:null,none:0,visible:1,idle:2}),
   optimisticEvent:Object.freeze({__proto__:null,apply:0,confirm:1,rollback:2}),
+  interactionCommand:Object.freeze(['ignore','show','close','release','focus','request','prevent','collapse','conceal','highlight','clear','deliver','pick','restore']),
   dialogCommand:Object.freeze(['native','first','last','container','dismiss','remember','restore','forget']),
   dispatchCommand:Object.freeze(['native','action','edit']),
   renderMode:Object.freeze(['full','patch']),
@@ -57,6 +60,7 @@ export const protocol = Object.freeze({
   focusMode:Object.freeze(['preserve_scroll','nearest','end']),
   focusGuard:Object.freeze(['always','if_body']),
   scheme:Object.freeze(['light','dark']),
+  interactionFlags:Object.freeze({__proto__:null,mounted:1,tracked:2,open:4,requested:8,top:16,within:32,disabled:64,drawer:128,exit:256,link:512,outside:1024,single:2048}),
   maxBytes:4096, maxRequests:16, maxKeyBytes:128, maxScroll:16777216,
   fields:Object.freeze({__proto__:null,
     dialog:Object.freeze(['kind','node','open','cancel','revision']),

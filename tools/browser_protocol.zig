@@ -49,6 +49,7 @@ fn generate() Text {
     }
     source = source ++ "]),\n";
     const inputs = .{
+        .interactionEvent = B.Interactions.Event,
         .dialogEvent = B.Dialog.Event,
         .dialogPosition = B.Dialog.Position,
         .formEvent = B.FormState.Event,
@@ -59,6 +60,7 @@ fn generate() Text {
         .optimisticEvent = B.Optimistic.Event,
     };
     const tables = .{
+        .interactionCommand = B.Interactions.Command,
         .dialogCommand = B.Dialog.Command,
         .dispatchCommand = B.Dispatch.Command,
         .renderMode = gui.patch.RenderMode,
@@ -87,6 +89,12 @@ fn generate() Text {
             source = source ++ "  " ++ identifier(field) ++ ":" ++ names(@field(group, field), reverse) ++ ",\n";
         }
     }
+    source = source ++ "  interactionFlags:Object.freeze({__proto__:null";
+    for (@typeInfo(B.Interactions.Facts).@"struct".field_names) |name| {
+        if (std.mem.eql(u8, name, "reserved")) continue;
+        source = source ++ std.fmt.comptimePrint(",{s}:{d}", .{ identifier(name), 1 << @bitOffsetOf(B.Interactions.Facts, name) });
+    }
+    source = source ++ "}),\n";
     source = source ++ std.fmt.comptimePrint(
         \\  maxBytes:{d}, maxRequests:{d}, maxKeyBytes:{d}, maxScroll:{d},
         \\  fields:Object.freeze({{__proto__:null,

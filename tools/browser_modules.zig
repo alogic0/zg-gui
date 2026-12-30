@@ -29,6 +29,11 @@ const runtime = [_]Module{
         .why_browser = "Retain file operations, reader results, Blob URL and link handles until disposal.",
         .bindings = &.{ "reads", "saves", "disposed", "reader", "value", "url", "link" },
     },
+    .{
+        .name = "interaction-host.js",
+        .why_browser = "Manage native modal layers, prior scroll styles, focus, DOM event listeners and browser-owned file selections.",
+        .bindings = &.{ "unlocked", "drawer", "dragging" },
+    },
     .{ .name = "local-datetime.js", .workspace = .shared, .why_browser = "Format instants using the browser's local timezone." },
     .{
         .name = "math-host.js",

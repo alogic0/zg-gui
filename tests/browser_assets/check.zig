@@ -7,7 +7,7 @@ fn checkHost(root: std.Io.Dir, path: []const u8) !void {
     try dir.access(testing.io, "dom.js", .{});
     try dir.access(testing.io, "worker-host.js", .{});
     try dir.access(testing.io, "projection-worker.js", .{});
-    inline for (.{ "behavior.js", "behavior.wasm", "file-host.js" }) |asset| {
+    inline for (.{ "behavior.js", "behavior.wasm", "file-host.js", "interaction-host.js" }) |asset| {
         const expected = @embedFile(asset);
         const bytes = try dir.readFileAlloc(testing.io, asset, testing.allocator, .limited(expected.len + 1));
         defer testing.allocator.free(bytes);

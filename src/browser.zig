@@ -3,6 +3,7 @@ const std = @import("std");
 const Html = @import("html.zig").Writer;
 pub const Keyboard = @import("browser_keyboard.zig").Keyboard;
 pub const Dialog = @import("browser_dialog.zig").Dialog;
+pub const Interactions = @import("browser_interactions.zig").Interactions;
 pub const Dispatch = @import("browser_dispatch.zig").Dispatch;
 pub const Breakpoints = @import("browser_breakpoints.zig").Breakpoints;
 pub const Optimistic = @import("browser_optimistic.zig").Optimistic;
@@ -26,6 +27,7 @@ test {
     _ = Breakpoints;
     _ = Dispatch;
     _ = Dialog;
+    _ = Interactions;
 }
 pub const FocusMode = @import("patch.zig").FocusMode;
 pub const Scheme = enum { light, dark };

@@ -6,6 +6,7 @@ pub const Features = struct {
     prepaint: bool = false,
     files: bool = false,
     navigation: bool = false,
+    interactions: bool = false,
     responses: bool = false,
     worker: bool = false,
 };
@@ -87,6 +88,7 @@ fn appFiles(b: *std.Build, dependency: *std.Build.Dependency, app: App) []const 
         .{ app.features.prepaint, "prepaint.js" },
         .{ app.features.files, "file-host.js" },
         .{ app.features.navigation, "navigation.js" },
+        .{ app.features.interactions, "interaction-host.js" },
         .{ app.features.responses, "response-host.js" },
         .{ app.features.worker, "worker-host.js" },
         .{ app.features.worker, "projection-worker.js" },
