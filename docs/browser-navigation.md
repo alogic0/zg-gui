@@ -45,6 +45,29 @@ when they share the same Wasm instance.
 
 ## Use
 
+`linkCandidate(event)` is optional. Pass it the click from a delegated
+listener. A candidate contains the HTML anchor and a fresh URL, resolved
+by the browser. The helper neither cancels the event nor changes history.
+The router decides whether to handle that destination.
+
+```js
+import { linkCandidate } from './gui/navigation.js';
+
+document.addEventListener('click', event => {
+  const candidate = linkCandidate(event);
+  if (!candidate || !router.accepts(candidate.url)) return;
+  event.preventDefault();
+  visit(candidate.url);
+});
+```
+
+`gui.browser.Navigation.linkCandidate` takes a `Navigation.Link` and
+checks the browser observations. The adapter returns null for modified,
+non-primary, non-cancelable or previously cancelled clicks. It also leaves
+downloads, explicit or inherited targets, malformed URLs, credentials,
+other origins, non-HTTP(S) schemes and fragments on the same path and
+query to the browser. No URL text crosses the behavior ABI.
+
 ```js
 import { createNavigation } from './gui/navigation.js';
 

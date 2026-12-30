@@ -3,6 +3,45 @@
 const std = @import("std");
 
 pub const Navigation = struct {
+    /// The browser resolves the URL. The caller owns route admission and
+    /// cancellation after this check, including any unsaved-edit prompt.
+    pub const Link = struct {
+        primary: bool,
+        cancelable: bool,
+        http: bool,
+        same_origin: bool,
+        modified: bool = false,
+        prevented: bool = false,
+        targeted: bool = false,
+        download: bool = false,
+        credentials: bool = false,
+        same_path_query: bool = false,
+        fragment: bool = false,
+    };
+
+    pub fn linkCandidate(in: Link) bool {
+        return in.primary and in.cancelable and in.http and in.same_origin and
+            !in.modified and !in.prevented and !in.targeted and !in.download and
+            !in.credentials and !(in.same_path_query and in.fragment);
+    }
+
+    pub fn linkWire(flags: u32) bool {
+        if (flags > 0x7ff) return false;
+        return linkCandidate(.{
+            .primary = flags & 1 != 0,
+            .cancelable = flags & 2 != 0,
+            .http = flags & 4 != 0,
+            .same_origin = flags & 8 != 0,
+            .modified = flags & 16 != 0,
+            .prevented = flags & 32 != 0,
+            .targeted = flags & 64 != 0,
+            .download = flags & 128 != 0,
+            .credentials = flags & 256 != 0,
+            .same_path_query = flags & 512 != 0,
+            .fragment = flags & 1024 != 0,
+        });
+    }
+
     pub const Guard = enum(u32) { none, available, blocked };
     pub const Traversal = struct {
         same_path: bool,
@@ -96,6 +135,23 @@ pub const Navigation = struct {
         }));
     }
 };
+
+test "only ordinary same-origin clicks become routing candidates" {
+    const expect = std.testing.expect;
+    const plain: Navigation.Link = .{ .primary = true, .cancelable = true, .http = true, .same_origin = true };
+    try expect(Navigation.linkCandidate(plain));
+    inline for (.{ "primary", "cancelable", "http", "same_origin", "modified", "prevented", "targeted", "download", "credentials" }) |field| {
+        var native = plain;
+        @field(native, field) = !@field(plain, field);
+        try expect(!Navigation.linkCandidate(native));
+    }
+    try expect(Navigation.linkWire(15));
+    try expect(Navigation.linkWire(15 | 512));
+    try expect(Navigation.linkWire(15 | 1024));
+    try expect(!Navigation.linkWire(15 | 512 | 1024));
+    try expect(!Navigation.linkWire(15 | 2048));
+    try expect(!Navigation.linkWire(std.math.maxInt(u32)));
+}
 
 test "guards run only for route changes and notify after restoring the editor" {
     const expect = std.testing.expectEqual;

@@ -3,6 +3,34 @@ import { behavior, protocol } from './behavior.js';
 const owners = new WeakSet();
 const positionLimit = 128;
 const { popCommand, scrollCommand } = protocol;
+if (!behavior.error && typeof behavior.api.navigationLink !== 'function')
+  throw new Error('Incompatible navigation behavior module');
+
+// Leave cancellation and routing to the application. Never pass the raw URL
+// or a reference to the target into the shared behavior module.
+export function linkCandidate(event) {
+  const anchor = event?.target?.closest?.('a[href]');
+  const doc = anchor?.ownerDocument, win = doc?.defaultView;
+  if (!win || !(anchor instanceof win.HTMLAnchorElement) ||
+      !(event instanceof win.MouseEvent) || event.type !== 'click') return null;
+  const { location } = win;
+  const url = resolveURL(win, anchor.href);
+  if (!url || behavior.error) return null;
+  const flags = +(event.button === 0) | event.cancelable << 1 |
+    (url.protocol === 'https:' || url.protocol === 'http:') << 2 |
+    (url.origin === location.origin) << 3 |
+    (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) << 4 |
+    event.defaultPrevented << 5 |
+    (anchor.hasAttribute('target') || !!doc.querySelector('base[target]')) << 6 |
+    anchor.hasAttribute('download') << 7 | !!(url.username || url.password) << 8 |
+    (url.pathname === location.pathname && url.search === location.search) << 9 |
+    url.href.includes('#') << 10;
+  return behavior.api.navigationLink(flags) === 1 ? { anchor, url } : null;
+}
+
+function resolveURL(win, href) {
+  try { return new win.URL(href, win.location.href); } catch { return null; }
+}
 
 function fields(value) {
   return value !== null && typeof value === 'object' &&
@@ -128,9 +156,8 @@ export function createNavigation({ root, onRoute, shouldBlock, onBlocked }) {
   function push(url, state = {}) {
     if (signal.aborted || retry || !fields(state) || 'zgNavigation' in state) return false;
     if (!(url instanceof win.URL) && (typeof url !== 'string' || !url.trim())) return false;
-    let next;
-    try { next = new win.URL(url, location.href); } catch { return false; }
-    if ((next.protocol !== 'http:' && next.protocol !== 'https:') ||
+    const next = resolveURL(win, url);
+    if (!next || (next.protocol !== 'http:' && next.protocol !== 'https:') ||
         next.origin !== location.origin || next.username || next.password) return false;
     if (next.href === location.href) return true;
     return writeHistory(next, state);

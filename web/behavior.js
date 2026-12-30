@@ -14,6 +14,7 @@ const required = Object.freeze({
   observedSize:2,
   optimistic:3,
   lifecycle:3,
+  navigationLink:1,
   navigationPop:1,
   navigationDelta:4,
   navigationScroll:3,

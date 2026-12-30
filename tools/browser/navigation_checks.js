@@ -1,4 +1,4 @@
-const {createNavigation} = await import('/navigation.js');
+const {createNavigation, linkCandidate} = await import('/navigation.js');
 const frame = () => new Promise(resolve => requestAnimationFrame(resolve));
 
 // A blocked traversal emits a second popstate when the edited entry is restored.
@@ -60,6 +60,53 @@ assert.deepEqual(history.state.owner, {value: 1});
 nav.settle();
 await frame();
 const length = history.length;
+
+// Click classification must leave default handling, history and focus alone.
+const anchor = document.createElement('a'), child = document.createElement('span');
+main.append(anchor);
+anchor.append(child);
+function click(href, options = {}, prevent = false) {
+    anchor.href = href;
+    const event = new MouseEvent('click', {bubbles:true, cancelable:true, ...options});
+    if (prevent) event.preventDefault();
+    let result, cancelled;
+    anchor.addEventListener('click', e => {
+        try {
+            result = linkCandidate(e);
+            cancelled = e.defaultPrevented;
+        } finally { e.preventDefault(); }
+    }, {once:true});
+    child.dispatchEvent(event);
+    assert.equal(cancelled, prevent);
+    return result;
+}
+const linked = click('page?q=1#row');
+assert.equal(linked.anchor, anchor);
+assert.equal(linked.url.href, location.origin + '/page?q=1#row');
+assert.equal(click('?q=2#row').url.search, '?q=2');
+assert.equal(click('/start').url.pathname, '/start');
+for (const href of ['#row', '#', 'https://example.invalid/', 'http://[', 'javascript:void(0)',
+    'mailto:editor@example.invalid', 'http://user@' + location.host, 'blob:' + location.origin + '/id'])
+    assert.equal(click(href), null, href);
+for (const option of ['metaKey', 'ctrlKey', 'altKey', 'shiftKey'])
+    assert.equal(click('/next', {[option]:true}), null);
+for (const button of [1, 2]) assert.equal(click('/next', {button}), null);
+assert.equal(click('/next', {}, true), null);
+for (const [name, value] of [['target','_blank'], ['target','_self'], ['download','']]) {
+    anchor.setAttribute(name, value);
+    assert.equal(click('/next'), null);
+    anchor.removeAttribute(name);
+}
+const base = document.createElement('base');
+base.target = '_blank';
+document.head.append(base);
+assert.equal(click('/next'), null);
+base.remove();
+assert.equal(linkCandidate(null), null);
+assert.equal(linkCandidate({target:child}), null);
+assert.equal(linkCandidate(new MouseEvent('click')), null);
+anchor.remove();
+checkShell();
 
 // No navigation or notification on invalid URLs and failed browser writes.
 for (const url of ['https://example.invalid/', '//example.invalid/path', 'data:,x', 'javascript:void(0)',

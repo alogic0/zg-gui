@@ -119,6 +119,9 @@ pub export fn lifecycle(state: u32, event: u32, hydrate: u32) i32 {
 
 const Navigation = gui.browser.Navigation;
 
+pub export fn navigationLink(flags: u32) bool {
+    return Navigation.linkWire(flags);
+}
 pub export fn navigationPop(flags: u32) u32 {
     return Navigation.popWire(flags);
 }

@@ -37,8 +37,8 @@ const runtime = [_]Module{
     },
     .{
         .name = "navigation.js",
-        .why_browser = "Keep History entries and pending scroll frames, resolve URLs and execute Zig navigation commands.",
-        .bindings = &.{ "routedPath", "routedStep", "routedEntry", "retry", "pending", "frame", "id", "next", "command" },
+        .why_browser = "Read click and anchor facts, resolve URLs, retain History entries and execute Zig navigation commands.",
+        .bindings = &.{ "routedPath", "routedStep", "routedEntry", "retry", "pending", "frame", "id", "command" },
     },
     .{
         .name = "node-registry.js",
