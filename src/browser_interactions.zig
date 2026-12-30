@@ -62,7 +62,7 @@ pub const Interactions = struct {
             .dismiss => if (!f.tracked or !f.open or !f.top) .ignore else if (f.drawer) .close else .request,
             .summary => if (f.disabled) .prevent else .ignore,
             .activate => if (f.open and !f.disabled) .collapse else .ignore,
-            .outside => if (f.open and !f.within) .conceal else .ignore,
+            .outside => if (f.open and !f.within and (!f.drawer or f.top)) .conceal else .ignore,
             .drawer => if (!f.requested) (if (f.tracked) .conceal else .ignore) else if (!f.open and !f.disabled) .show else .ignore,
             .drawer_click => if (!f.top or !f.open or !f.tracked) .ignore else if (f.exit or f.outside) .close else if (f.link) .conceal else .ignore,
             .dragenter, .dragover => if (f.disabled) .clear else .highlight,
@@ -108,6 +108,11 @@ test "disclosure, drawer and file commands respect ownership and disabled inputs
     const expect = std.testing.expect;
     var f = Interactions.Facts{ .mounted = true, .open = true, .top = true, .tracked = true };
     try expect(run(.activate, f) == .collapse);
+    try expect(run(.outside, f) == .conceal);
+    f.drawer = true;
+    f.top = false;
+    try expect(run(.outside, f) == .ignore);
+    f.top = true;
     try expect(run(.outside, f) == .conceal);
     try expect(run(.drawer, f) == .conceal);
     f.link = true;

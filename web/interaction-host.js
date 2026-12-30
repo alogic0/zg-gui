@@ -42,6 +42,11 @@ export function createInteractions({root, disclosureRoot = root, disclosures = '
     (layers.has(dialog) ? flags.tracked : 0) | (dialog.open ? flags.open : 0) |
     (dialog === top() ? flags.top : 0) | (dialog === drawer?.dialog ? flags.drawer : 0);
   const focus = node => node?.focus({preventScroll:true});
+  function focusLayer(dialog) {
+    const control = dialog === drawer?.dialog ? dialog.querySelector(drawerClose) : initialFocus(dialog);
+    if (control && dialog.contains(control) && !blocked(control)) focus(control);
+    if (!dialog.contains(document.activeElement)) focus(dialog);
+  }
   function enter(dialog, opener = document.activeElement) {
     dialog.showModal();
     if (!layers.size) {
@@ -49,7 +54,7 @@ export function createInteractions({root, disclosureRoot = root, disclosures = '
       Object.assign(style, {overflow:'hidden', scrollbarGutter:'stable'});
     }
     layers.set(dialog, {opener});
-    focus(dialog === drawer?.dialog ? dialog.querySelector(drawerClose) : initialFocus(dialog));
+    focusLayer(dialog);
   }
   function close(dialog, restore = true) {
     const record = layers.get(dialog);
@@ -63,8 +68,11 @@ export function createInteractions({root, disclosureRoot = root, disclosures = '
     if (dialog.open) dialog.close();
     if (!layers.size) Object.assign(style, unlocked);
     if (restore && wasTop) {
-      const opener = record.opener;
-      focus(mounted(opener) && !blocked(opener) && opener.checkVisibility() ? opener : fallbackFocus());
+      const opener = record.opener, parent = top();
+      if (mounted(opener) && !blocked(opener) && opener.checkVisibility() &&
+          (!parent || parent.contains(opener))) focus(opener);
+      if (parent && !parent.contains(document.activeElement)) focusLayer(parent);
+      if (!parent && (document.activeElement !== opener || !mounted(opener))) focus(fallbackFocus());
     }
   }
   function sync() {
@@ -81,7 +89,7 @@ export function createInteractions({root, disclosureRoot = root, disclosures = '
         (dialog.contains(document.activeElement) ? flags.within : 0));
       if (command === 'show') enter(dialog);
       if (command === 'close') close(dialog);
-      if (command === 'focus') focus(initialFocus(dialog) || dialog);
+      if (command === 'focus') focusLayer(dialog);
     }
   }
   function dismiss(event) {
@@ -148,14 +156,16 @@ export function createInteractions({root, disclosureRoot = root, disclosures = '
       if (command === 'close' || command === 'conceal') close(panel, command === 'close');
     }
   }, true);
+  // Observe the active layer before an application click can remove the prompt.
   listen(document, 'click', ({target}) => {
     for (const details of disclosureRoot.querySelectorAll(disclosures)) {
       if (!details.open) continue;
       const within = details.contains(target) || (drawer?.details === details && drawer.dialog.contains(target));
-      if (decide('outside', flags.mounted | flags.open | (within ? flags.within : 0)) === 'conceal')
+      const layer = drawer?.details === details ? observe(drawer.dialog) : flags.mounted | flags.open;
+      if (decide('outside', layer | (within ? flags.within : 0)) === 'conceal')
         collapse(details, false);
     }
-  });
+  }, true);
   function reset() {
     if (drawer) close(drawer.dialog, false);
     for (const details of root.querySelectorAll(disclosures)) if (details.open) collapse(details, false);

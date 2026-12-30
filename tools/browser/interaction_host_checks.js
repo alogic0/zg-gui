@@ -45,6 +45,14 @@ await Promise.resolve();
 assert.deepEqual(dismissed,['inner']);
 assert.equal(document.activeElement,outer.querySelector('button'));
 assert.equal(style.overflow,'hidden');
+// Replacing the opener during an inner prompt must keep focus in the editor.
+inner.dataset.open='true';
+host.sync();
+outer.querySelector('button').remove();
+inner.dataset.open='false';
+host.sync();
+assert.equal(document.activeElement,outer.querySelector('input'));
+assert.equal(style.overflow,'hidden');
 outer.dataset.open='false';
 host.sync();
 assert.equal(document.activeElement,trigger);
@@ -78,6 +86,16 @@ const openDrawer=async()=>{
   assert.equal(document.activeElement,q('[data-close-drawer]'));
 };
 await openDrawer();
+inner.dataset.open='true';
+host.sync();
+inner.querySelector('button').addEventListener('click',()=>{
+  inner.dataset.open='false';
+  host.sync();
+},{once:true});
+inner.querySelector('button').click();
+assert.ok(drawer.open && panel.open);
+assert.equal(document.activeElement,q('[data-close-drawer]'));
+assert.equal(style.overflow,'hidden');
 q('[data-close-drawer]').click();
 assert.ok(!drawer.open&&!panel.open);
 assert.equal(document.activeElement,toggle);

@@ -27,8 +27,8 @@ unchanged.
 The [adapter](../native-interactions.md) is optional. Both package install
 paths passed the consumer asset check. Architecture checks, native decisions,
 focused Chrome interactions and the full suite with diagrams enabled passed
-with Zig 0.17.1. The new adapter is 10,075 bytes (3,076 estimated gzip).
-The shared loader and Wasm together are 19,523 bytes (8,784 estimated gzip).
+with Zig 0.17.1. The new adapter is 10,676 bytes (3,237 estimated gzip).
+The shared loader and Wasm together are 19,542 bytes (8,795 estimated gzip).
 The example workspace imports no extra script. Decisions use fixed-size
 flags and the existing keyboard buffer, allocate no Wasm memory and emit
 no projection patches. The host keeps one record per open dialog and
